@@ -26,9 +26,11 @@ export function makePitchTexture(renderer) {
     ctx.fillRect(0, 0, W, H);
 
     // mowing stripes down the pitch (alternating light/dark bands)
-    const stripes = 22;
+    // mowing stripes: many narrow bands, only just perceptible. Wide bands read
+    // as banding artefacts rather than grass.
+    const stripes = 34;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.05)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.026)' : 'rgba(0,0,0,0.022)';
       ctx.fillRect((i * W) / stripes, 0, W / stripes, H);
     }
     // subtle diagonal mow pattern for depth

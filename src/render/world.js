@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildStadium } from './stadium.js';
-import { BallModel, PlayerModel, makeNameSprite } from './players.js';
+import { BallModel, PlayerModel } from './players.js';
 import { Effects } from './effects.js';
 import { MatchCamera } from './camera.js';
 import { PostFX } from './postfx.js';
@@ -44,11 +44,12 @@ export class World {
     this.ballModel = new BallModel(scene);
     this.matchCamera = new MatchCamera(camera, scene);
     this.models = [];
+    this._proj = new THREE.Vector3();
 
     this.useBloom = this.quality !== 'low';
     if (this.useBloom) {
       try {
-        this.postfx = new PostFX(renderer, scene, camera); console.log('POSTFX OK');
+        this.postfx = new PostFX(renderer, scene, camera);
       } catch (e) {
         console.warn('PostFX unavailable, falling back', e);
         this.useBloom = false;
@@ -65,21 +66,15 @@ export class World {
   attachMatch(match) {
     for (const m of this.models) {
       m.root.parent?.remove(m.root);
-      m.nameSprite?.parent?.remove(m.nameSprite);
     }
     this.models = [];
 
     for (const p of match.players) {
       const club = p.team === 'home' ? match.homeClub : match.awayClub;
       const model = new PlayerModel(p, club, { isUser: p.team === match.userTeam });
-      this.scene.add(model.root);
-      const color = `#${new THREE.Color(club.primary).getHexString()}`;
-      const sprite = makeNameSprite(p.name, color);
-      // only show names for nearby / relevant players
-      sprite.material.opacity = p.team === match.userTeam ? 0.95 : 0.55;
-      model.root.add(sprite);
-      model.nameSprite = sprite;
       model.team = p.team;
+      model.isUserTeam = p.team === match.userTeam;
+      this.scene.add(model.root);
       this.models.push(model);
     }
     this.match = match;
@@ -87,11 +82,31 @@ export class World {
     this.matchCamera.startIntro();
   }
 
-  /** Scale the drawing buffer down when frames are expensive. */
-  setRenderScale(scale) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(dpr * scale);
-    this.resize();
+  /**
+   * Project every player to screen space so the HTML label layer can draw
+   * crisp nameplates — far sharper than canvas sprites and free to restyle.
+   */
+  projectLabels(viewW, viewH) {
+    const out = [];
+    if (!this.match) return out;
+    const v = this._proj;
+    for (const p of this.match.players) {
+      v.set(p.x, p.isKeeper ? 2.35 : 2.3, p.z);
+      v.project(this.camera);
+      if (v.z > 1) continue; // behind the camera
+      const x = (v.x * 0.5 + 0.5) * viewW;
+      const y = (-v.y * 0.5 + 0.5) * viewH;
+      if (x < -80 || x > viewW + 80 || y < -40 || y > viewH + 40) continue;
+      out.push({
+        player: p,
+        x,
+        y,
+        dist: this.camera.position.distanceTo(v.set(p.x, 1.5, p.z)),
+        selected: this.match.controlled === p,
+        userTeam: p.team === this.match.userTeam,
+      });
+    }
+    return out;
   }
 
   setQuality(q) {
@@ -159,15 +174,6 @@ export class World {
     // sync models
     for (const m of this.models) {
       m.update(dt);
-      // name sprites fade with distance for readability
-      if (m.nameSprite) {
-        const isUserTeam = m.team === match.userTeam;
-        const d = this.camera.position.distanceTo(m.root.position);
-        const base = isUserTeam ? 0.9 : 0.42;
-        const fade = clamp(1 - (d - 40) / 70, 0.25, 1);
-        m.nameSprite.material.opacity = base * fade;
-        m.nameSprite.visible = d < 105;
-      }
       m.setSelected(this.selectRingFor(m));
     }
     this.ballModel.update(dt, match.ball);

@@ -1,156 +1,193 @@
-# FC27 · Night League ⚽
+# FC27 · Night League
 
-A 3D football game that runs in the browser. Seven-a-side, neon night arena,
-instant kick-off. Built with Three.js and a custom deterministic simulation —
-no art assets, no audio files, no backend required to play.
+A 3D seven-a-side football game that runs in the browser. Neon night arena, real
+ball physics, an articulated squad you can actually see running, and a full
+league season to play through.
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
 ```
 
-## What's in it
+Requires **Node 20.19+ or 22.12+** (Vite 8). No GPU prerequisites — it uses
+WebGL 2 and falls back to SwiftShader if hardware acceleration is unavailable.
 
-**Football that actually plays.** A real match engine, not a scripted demo:
-possession changes hands, the AI presses and passes into space, keepers commit
-to dives, shots curve, posts save goals.
-
-- **Physics** — gravity, air/ground drag, bouncing, Magnus curve from spin,
-  post and crossbar collisions, net capture. The pitch is a boarded arena, so
-  the ball never stops for throw-ins and the tempo stays high.
-- **Player model** — acceleration-limited movement, turning, sprint stamina,
-  kick cooldowns, tackle lunges, keeper dives.
-- **AI** — formation shape that shifts with the ball, presser selection,
-  lane-clearance passing, off-ball runs, shot selection that aims away from the
-  keeper, keepers that narrow the angle and gamble on corners.
-- **Fair difficulty** — Rookie / Pro / Legendary change reaction time, shooting
-  accuracy, pressing aggression and keeper skill. No rubber-banding.
+---
 
 ## Controls
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Move | `W A S D` / arrows | left stick |
-| Sprint | `Shift` | Sprint |
-| Pass | `Space` | Pass |
-| Shoot (hold to charge) | `J` or left click | Shoot |
-| Tackle / press | `K` | — |
-| Switch player | `Q` | auto |
-| Camera | `C` | — |
-| Mute | `M` | ◊ |
-| Pause | `Esc` | ❚❚ |
-| Fullscreen | `F` | ⤢ |
+Movement is **camera-relative**: `W` is always "up the screen", whatever the
+camera is doing. That one decision is what makes the game feel like a game
+rather than a top-down sim.
 
-Gamepad works too (left stick + A/B/RT). Your controlled player is always the
-one nearest the ball — the glowing ring shows who you have.
+| Action | Keyboard | Mouse | Gamepad | Touch |
+| --- | --- | --- | --- | --- |
+| Move | `W A S D` / arrows | — | Left stick | Drag anywhere |
+| Sprint | `Shift` | — | `RT` | Sprint button |
+| Pass | `Space` | Right click | `A` / cross | Pass button |
+| Shoot | `J` or `X` (hold to charge) | Left click (hold) | `X` / square | Shoot button |
+| Tackle | `K` or `Z` | — | `B` / circle | — |
+| Switch player | `Q` or `Tab` | — | `LB` | Switch button |
+| Camera | `C` | — | — | Toolbar |
+| Pause | `Esc` / `P` | — | `Start` | Toolbar |
+| Mute | `M` | — | — | Toolbar |
+| Fullscreen | `F` | — | — | Toolbar |
+| Help | `H` | — | — | Toolbar |
 
-## The arena
+**Aiming.** Passes and shots follow the stick. Point the stick at a teammate to
+pass to him; with no input, passes go forward. Push laterally while shooting to
+pick a corner — the game reads the side you are leaning toward and puts the ball
+the other side of the keeper.
 
-Fully procedural, generated at load with no downloads:
+**Power.** Hold `J` / the shoot button to charge. The power bar under the
+scoreboard fills; release to strike. A tap is a placed side-foot, a full charge
+is a drive.
 
-- Mown grass with mowing stripes, wear patches and grain
-- Regulation markings: boxes, six-yard areas, centre and penalty arcs
-- Goals with woven nets, posts and crossbars that the ball genuinely hits
-- Animated LED hoardings, tiered stands with 14,000-dot crowd texture
-- A covered bowl with neon trim, four-corner floodlight rigs, night sky with stars
-- Post-processing bloom, ACES tone mapping, soft shadows, camera shake
+---
 
-Three camera modes (`C`): **Broadcast**, **Tactical**, **Dynamic**.
+## Game modes
 
-## Persistence
+- **Friendly** — one-off match against a random club.
+- **League** — a ten-match season against a five-club table. Your results update
+  the standings and the other fixtures are simulated as the season unfolds.
+  Points carry across sessions. Finish top to lift the title.
+- **Practice** — open pitch with no pressure, for learning the controls.
 
-Results and settings are stored locally (`localStorage`), so the game works
-completely offline and the leaderboard survives refreshes.
+## Camera modes
 
-A shared online leaderboard is wired up but optional. To enable it:
+Four rigs, cycled with `C`:
 
-1. Run [`supabase/schema.sql`](supabase/schema.sql) in your Supabase project.
-2. Expose the project URL and anon key to the game, either by adding this to
-   `index.html` before the module script:
+- **Broadcast** (default) — the long-lens TV angle from the far touchline.
+- **Tactical** — higher and further back, the whole pitch in frame.
+- **Dynamic** — lower and closer, follows the ball into the box.
+- **Behind Player** — over-the-shoulder, trailing your controlled player.
 
-   ```html
-   <script>
-     window.FC27_CONFIG = {
-       supabaseUrl: 'https://YOUR-PROJECT.supabase.co',
-       supabaseKey: 'YOUR-ANON-KEY',
-       table: 'fc27_scores',
-     };
-   </script>
-   ```
+Each rig is aspect-aware: portrait phones get a wider lens and pull back so the
+pitch still frames properly.
 
-   or by injecting it at build time from env vars in `vite.config.js`.
+## Presentation
 
-When configured, finished matches are also published to the shared table and
-the menu shows "Shared online". If the network is unavailable the game falls
-back to local records silently — it never blocks play.
+- Articulated players: hips, knees, ankles, shoulders, elbows, with a proper
+  stride cycle, kick follow-through, slide tackling, keeper dives and goal
+  celebrations.
+- Kit rendering per club: stripes, hoops, sashes, pinstripes, collars, numbers.
+- Ball with Magnus curve, spin, bounce, post/crossbar rebounds and net capture.
+- Motion trail on struck balls, sprint streaks, contact shadows.
+- Nameplates projected to the DOM, so they stay crisp at any resolution and fade
+  with distance.
+- Bloom post-processing, calibrated night lighting, adaptive quality.
+- Camera shake on tackles and goals, celebration swoop, confetti and shockwaves.
+- Synthesised audio: crowd swell, kicks by power, woodwork, whistle, goals.
 
-## Project layout
+## Difficulty
+
+| | Reaction | Accuracy | Aggression | Keeper |
+| --- | --- | --- | --- | --- |
+| Rookie | slow | loose | passive | weak |
+| Pro | moderate | good | balanced | solid |
+| Legendary | fast | clinical | relentless | strong |
+
+The AI plays real football: strikers make runs in behind and stay onside,
+full-backs overlap, midfielders offer passing angles, defenders hold a zonal
+shape and mark runners instead of standing on fixed dots, and the presser
+funnels the carrier toward the touchline.
+
+---
+
+## Architecture
 
 ```
 src/
-  game/            pure simulation (no DOM, no WebGL — unit testable in Node)
-    constants.js   pitch, ball, player and difficulty tuning
-    math.js        vectors, angles, seeded RNG
-    ball.js        ball physics, posts, net, wall collisions
-    player.js      player entity, movement, stamina, animation state
-    ai.js          tactical brain: passing, shooting, pressing, keeper AI
-    keeper.js      shot-stopping duels
-    teams.js       clubs, kits, formations, squad generation
-    match.js       the match engine: states, possession, goals, stats
-  render/          three.js presentation layer
-    world.js       scene owner, render loop, quality management
-    stadium.js     pitch, markings, goals, stands, roof, floodlights, sky
-    players.js     player and ball models, kit patterns, nameplates
-    effects.js     pooled particles, shockwaves, goal beams, confetti
-    camera.js      broadcast / tactical / dynamic cameras
-    postfx.js      bloom + output pass
-    materials.js   procedural canvas textures (grass, ball, net, crowd)
+  game/        pure simulation, no Three.js — runs headless in tests
+    constants.js   pitch, ball, player, difficulty tuning
+    math.js        clamp/lerp/rng helpers
+    ball.js        physics: gravity, drag, Magnus, bounces, frame hits
+    player.js      movement, stamina, facing, cooldowns
+    teams.js       12 fictional clubs, formations, squad generation
+    ai.js          pass selection, shooting, off-ball movement, keeper
+    keeper.js      save resolution (one duel per shot id)
+    match.js       state machine, possession, kick resolution, events
+  render/
+    world.js       renderer, scene, resize, quality ladder
+    stadium.js     pitch, stands, roof, goals, lighting rig
+    players.js     articulated player and ball models
+    camera.js      four camera rigs, shake, intro, screen→pitch mapping
+    materials.js   procedural grass, crowd, net and glow textures
+    effects.js     particles, rings, beams, confetti
+    postfx.js      bloom composer
   core/
-    input.js       keyboard, mouse, gamepad and touch in one interface
-    audio.js       fully synthesised crowd, kicks, whistles, posts
-    storage.js     local settings/history + optional Supabase client
-  ui/ui.js         HUD, scoreboard, radar, menus, result screen
-  main.js          app wiring
+    input.js       keyboard, mouse, gamepad, touch → normalised intent
+    audio.js       WebAudio synthesis
+    storage.js     localStorage + optional Supabase leaderboard
+    season.js      league table, fixtures, persistence
+  ui/
+    ui.js          HUD, menus, settings, help, panels
+    labels.js      DOM nameplate layer
+  main.js          game orchestration, fixed-step loop, event handling
 ```
 
-The `game/` folder has zero dependencies on three.js or the DOM. That's
-deliberate: it means the match engine can be simulated headlessly at thousands
-of frames per second, which is how the balance below was tuned.
+The simulation and the renderer never touch each other's data. `game/` has zero
+Three.js imports, which is why `npm test` can play a thousand matches a second
+without a GPU.
+
+**Loop.** Fixed 1/60 s simulation steps, accumulated from real elapsed time, so
+the match runs at the right speed regardless of frame rate. Rendering is
+skipped when a frame overruns its budget — the simulation degrades gracefully
+instead of stalling.
+
+---
 
 ## Tests
 
 ```bash
-npm test               # headless engine simulation (no browser)
-node test/visual.mjs   # screenshots of menu + match + cameras (needs Chromium)
+npm test            # headless simulation: balance, NaN, stuck states
+npm run test:visual # screenshots into test/shots/
 ```
 
-`npm test` plays full matches at every difficulty across several seeds and
-asserts the ball and players stay inside the arena, no NaN creeps into the
-physics, matches reach full time, and goals/chances are actually produced.
-It currently averages ~3.9 goals per match across 12 simulated games.
+`npm test` plays nine AI-vs-AI matches across three difficulties plus three
+scripted human matches, and asserts:
 
-## Tuning
+- no NaN positions, ever
+- players and ball stay inside the arena
+- matches reach full time instead of stalling
+- possession is a sane percentage
+- the scripted human can actually shoot and pass
+- aggregate scoring stays in a football-like range
 
-Most of the feel lives in `src/game/constants.js`:
-
-- `PLAYER.runSpeed` / `sprintSpeed` — pace of the game
-- `BALL.magnus` — how much shots curve
-- `BALL.controlRadius` — how sticky dribbling feels
-- `DIFFICULTY.*` — reaction, accuracy, aggression, keeper skill
-- `MATCH_LENGTHS` — Blitz (2 min) → Epic (10 min)
-
-## Performance
-
-Designed to hold 60 fps, and to degrade gracefully when it can't:
-
-- The simulation runs on a fixed 60 Hz timestep driven by real elapsed time, so
-  the match never runs in slow motion on a slow machine — frames are skipped
-  instead.
-- An adaptive ladder drops bloom, then resolution, then shadows as frame rate
-  falls.
-- One shadow-casting light; the rest of the rig is fill lighting.
-- All textures are generated once and shared; particles and confetti are pooled.
+The visual test drives a real browser and takes screenshots of the menu and all
+four camera modes.
 
 ---
 
-Made for the browser. No plugins, no downloads, no accounts.
+## Supabase leaderboard (optional)
+
+The game is fully playable offline; the leaderboard is additive.
+
+1. Create a Supabase project.
+2. Run `supabase/schema.sql` in the SQL editor.
+3. Add `public/fc27-config.js`:
+
+```js
+window.FC27_CONFIG = {
+  supabaseUrl: 'https://YOUR-PROJECT.supabase.co',
+  supabaseKey: 'YOUR-ANON-KEY',
+};
+```
+
+and reference it from `index.html`, or set the same keys at build time. Results
+are published after each match and the top scores are read back for the menu.
+Row-level security in `schema.sql` allows inserts and public reads only.
+
+---
+
+## Tuning the game
+
+Nearly every feel knob lives in `src/game/constants.js`:
+
+- `PITCH` — dimensions; the pitch is 105×68 with boards instead of throw-ins.
+- `BALL` — gravity, restitution, drag, Magnus coefficient.
+- `PLAYER` — speeds, acceleration, turn rate, stamina, tackle radius.
+- `MATCH` — substep cap, pause lengths, celebration time.
+- `DIFFICULTY` — per-level AI multipliers.
+
+Change a number, run `npm test`, and check the balance is still sane.

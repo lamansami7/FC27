@@ -44,11 +44,13 @@ export class Match {
     this.userHome = this.userTeam === 'home';
     this.awayTeam = this.userHome ? 'home' : 'away';
 
+    /** Training mode: no clock, opponents hold shape and do not press. */
+    this.practice = !!cfg.practice;
     this.minutes = cfg.minutes ?? 4;
     this.clock = 0;
-    this.duration = this.minutes * 60;
+    this.duration = this.practice ? Infinity : this.minutes * 60;
     this.half = 1;
-    this.halftimeAt = this.duration / 2;
+    this.halftimeAt = this.practice ? Infinity : this.duration / 2;
 
     this.score = { home: 0, away: 0 };
     this.state = 'kickoff'; // kickoff | play | goal | halftime | fulltime
@@ -75,8 +77,13 @@ export class Match {
       moveX: 0,
       moveZ: 0,
       sprint: false,
-      action: null, // 'pass' | 'shoot' | 'tackle'
+      action: null, // 'pass' | 'shoot' | 'tackle' | 'switch'
       actionPower: 0.7,
+      /** world-space aim direction derived from the stick by the camera */
+      aimX: 0,
+      aimZ: 0,
+      /** 'left' | 'right' | null — used to pick which side of the goal to hit */
+      aimSide: null,
     };
     this.celebrateTimer = 0;
     this.cameraShake = 0;
@@ -175,6 +182,8 @@ export class Match {
     this.kickoffTeam = team;
     const b = this.ball;
     b.reset(0, 0);
+    b.frameHit = null;
+    this._outKeeper = null;
     b.frozen = false;
     this.possessor = null;
     for (const p of this.players) {
@@ -223,6 +232,9 @@ export class Match {
     this.input.moveX = input.moveX || 0;
     this.input.moveZ = input.moveZ || 0;
     this.input.sprint = !!input.sprint;
+    this.input.aimX = input.aimX ?? input.moveX ?? 0;
+    this.input.aimZ = input.aimZ ?? input.moveZ ?? 0;
+    this.input.aimSide = input.aimSide ?? null;
     if (input.action) {
       this.input.action = input.action;
       this.input.actionPower = input.actionPower ?? 0.7;
@@ -277,9 +289,14 @@ export class Match {
       return;
     }
 
-    if (this.state === 'kickoff' || this.state === 'goal' || this.state === 'halftime') {
+    if (
+      this.state === 'kickoff' ||
+      this.state === 'goal' ||
+      this.state === 'halftime' ||
+      this.state === 'outofplay'
+    ) {
       this.stateTimer -= dt;
-      if (this.state === 'kickoff') {
+      if (this.state === 'kickoff' || this.state === 'outofplay') {
         this.ball.frozen = true;
       } else {
         this.ball.step(dt, this._ballEvent);
@@ -291,6 +308,7 @@ export class Match {
     }
 
     // --- live play ---
+    this._lastDt = dt;
     this.clock += dt;
     this.ball.step(dt, this._ballEvent);
     this.updatePlayers(dt, false);
@@ -303,12 +321,84 @@ export class Match {
 
     this.updatePossession(dt);
     this.updateControlled(dt);
+    this.checkOutOfPlay();
 
-    if (this.clock >= this.duration) this.fulltime();
+    if (Number.isFinite(this.duration) && this.clock >= this.duration) this.fulltime();
     else if (this.half === 1 && this.clock >= this.halftimeAt) this.halftime();
   }
 
+  /**
+   * Arcade out-of-play rules.
+   *
+   * A ball that hits the frame and rebounds back into the pitch is a dead ball
+   * in real football only if it crossed the line — but a rebound *behind* the
+   * goal mouth is ambiguous, so we treat a post/bar hit as "out" once the ball
+   * has travelled away from the goal again. That stops the odd situation where
+   * a ricochet just hangs around the six-yard box.
+   */
+  checkOutOfPlay() {
+    const b = this.ball;
+    if (this.state !== 'play' || b.inNet) return;
+
+    // Stalemate breaker: if the ball has been motionless and unclaimed for a
+    // while (typically wedged in a corner against the boards) restart play from
+    // the nearest goal. Without this a match can silently stall forever.
+    if (!this.possessor && b.speed < 0.7) {
+      this._stuckTimer = (this._stuckTimer || 0) + this._lastDt;
+      if (this._stuckTimer > 3.5) {
+        this._stuckTimer = 0;
+        this.deadBall(b.x > 0 ? 'home' : 'away', 'stuck');
+        return;
+      }
+    } else {
+      this._stuckTimer = 0;
+    }
+
+    if (b.frameHit) {
+      // wait until the ball has moved a moment away from the frame
+      const moved = b.rollDist - b.frameHit.at;
+      const away = Math.abs(b.x) < PITCH.halfL - 2.5;
+      if (moved > 6 && away) {
+        this.deadBall(b.frameHit.goal === 1 ? 'home' : 'away', 'frame');
+      }
+    }
+  }
+
+  /** Restart after a dead ball: goal kick to the defending team. */
+  deadBall(attackingTeam, reason) {
+    const b = this.ball;
+    b.frameHit = null;
+    const defending = attackingTeam === 'home' ? 'away' : 'home';
+    const gk = this.keeperOf(defending);
+    this.state = 'outofplay';
+    this.stateTimer = MATCH.outOfPlayPause;
+    this.lastOutReason = reason;
+    b.place(
+      (defending === 'home' ? -1 : 1) * (PITCH.halfL - 6.5),
+      clamp(b.z, -9, 9),
+    );
+    b.frozen = true;
+    this.possessor = null;
+    if (gk) {
+      gk.controlCd = 0.35;
+      this._outKeeper = gk;
+    }
+    this.emit('outofplay', { team: defending, reason });
+  }
+
   endPause() {
+    if (this.state === 'outofplay') {
+      const gk = this._outKeeper;
+      this._outKeeper = null;
+      this.state = 'play';
+      this.ball.frozen = false;
+      this.ball.frameHit = null;
+      if (gk) {
+        this.possessor = gk;
+        gk.holdTimer = 0.55;
+      }
+      return;
+    }
     if (this.state === 'goal') {
       this.placeKickoff(this.lastGoal === 'home' ? 'away' : 'home');
       this.state = 'kickoff';
@@ -377,6 +467,7 @@ export class Match {
       for (let i = 0; i < sorted.length; i++) {
         sorted[i]._presser = i === 0;
         sorted[i]._chase = i < 2;
+        sorted[i]._support = i === 2;
       }
     }
 
@@ -417,7 +508,6 @@ export class Match {
     const { moveX, moveZ, sprint } = this.input;
     if (p.kickCd > 0) p.kickCd -= dt;
     if (p.controlCd > 0) p.controlCd -= dt;
-    if (p.tackleCd > 0) p.tackleCd -= dt;
     if (p.tackleCd > 0) p.tackleCd -= dt;
     const mag = Math.hypot(moveX, moveZ);
     if (mag > 0.06) {
@@ -460,19 +550,26 @@ export class Match {
   // ------------------------------------------------------------- user acts
   userPass(p) {
     if (this.possessor !== p) {
-      // if we don't have it, request a pass from the carrier? no — pressing does a slide
+      // pressing pass without the ball is a tackle attempt
       this.userTackle(p);
       return;
     }
     if (p.kickCd > 0) return;
+
     const dir = sign(p.team === 'home' ? 1 : -1);
-    // pass in the direction the player is facing/stick is pushing
-    let aimX = this.input.moveX;
-    let aimZ = this.input.moveZ;
-    if (Math.hypot(aimX, aimZ) < 0.15) {
+
+    // Aim comes from the stick in world space; with no stick input we pass
+    // forward toward the goal. This is what makes passing feel intentional.
+    let aimX = this.input.aimX;
+    let aimZ = this.input.aimZ;
+    let hasAim = Math.hypot(aimX, aimZ) > 0.18;
+    if (!hasAim) {
       aimX = dir;
       aimZ = 0;
     }
+
+    // Pick the teammate that best matches the aim direction, is reachable, and
+    // whose lane is not blocked by an opponent.
     let best = null;
     let bestScore = -Infinity;
     for (const m of this.players) {
@@ -480,38 +577,78 @@ export class Match {
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const d = Math.hypot(dx, dz);
-      if (d < 2.6 || d > 46) continue;
+      if (d < 2.4 || d > 48) continue;
+
       const dot = (dx * aimX + dz * aimZ) / (d * (Math.hypot(aimX, aimZ) || 1));
-      if (dot < 0.35) continue;
-      let score = dot * 2.2 - d * 0.035;
-      score += clamp((m.x - p.x) * dir * 0.02, -1.2, 1.2);
-      if (m.isKeeper) score -= 1.2;
+      // generous cone when we have a real aim, tighter when falling back
+      const minDot = hasAim ? 0.05 : 0.45;
+      if (dot < minDot) continue;
+
+      let score = dot * 3.4 - d * 0.028;
+      // reward progressive passes (toward the goal we attack)
+      score += clamp((dx * dir) / 12, -1.1, 1.4);
+      // reward space around the receiver
+      let space = 12;
+      for (const o of this.players) {
+        if (o.team === p.team) continue;
+        const od = dist(o.x, o.z, m.x, m.z);
+        if (od < space) space = od;
+      }
+      score += clamp(space, 0, 9) * 0.22;
+      // don't pass back to the keeper unless he is clearly the option
+      if (m.isKeeper) score -= 2.4;
+      // blocked lane? strongly discourage
+      if (this.laneBlocked(p, m)) score -= 2.2;
+
       if (score > bestScore) {
         bestScore = score;
         best = m;
       }
     }
-    const power = clamp(0.72 + best ? 0.18 : 0.2, 0.5, 1);
+
     if (!best) {
-      this.kickBall(p, aimX, aimZ, 14, 1.4, 0.05, p.power);
+      // no receiver: knock it into space ahead
+      this.kickBall(p, aimX * dir, aimZ, 16, 1.5, 0, p.power);
+      this.stats[p.team].passes++;
+      this.possessor = null;
+      this.emit('pass', { team: p.team, player: p, x: p.x, z: p.z });
       return;
     }
+
+    // lead the receiver slightly so passes meet them in stride
     const dx = best.x - p.x;
     const dz = best.z - p.z;
     const d = Math.hypot(dx, dz);
-    // lead the pass slightly
-    const lead = clamp(d / 22, 0, 0.45);
+    const lead = clamp(d / 26, 0, 0.4);
     const tx = best.x + best.vx * lead;
     const tz = best.z + best.vz * lead;
-    const ax = tx - p.x;
-    const az = tz - p.z;
-    const sp = clamp(d * 1.5 + 6, 8, 30);
-    p.triggerKick(0.6);
-    this.kickBall(p, ax, az, sp, clamp(d * 0.045, 0.6, 2.6), 0, p.power);
+    const sp = clamp(d * 1.45 + 5.5, 8, 29);
+    const air = d > 20 ? clamp(d * 0.05, 0.9, 2.2) : clamp(d * 0.035, 0.4, 1.2);
+
+    p.triggerKick(0.55);
+    p.faceToward(tx, tz, 0.3);
+    this.kickBall(p, tx - p.x, tz - p.z, sp, air, 0, p.power);
     this.stats[p.team].passes++;
     this.possessor = null;
     this._pendingPass = { from: p, to: best, time: 0.3 };
     this.emit('pass', { team: p.team, player: p, x: p.x, z: p.z });
+  }
+
+  /** Is a teammate's receiving lane blocked by an opponent? */
+  laneBlocked(from, to) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) return false;
+    for (const o of this.players) {
+      if (o.team === from.team) continue;
+      const t = clamp(((o.x - from.x) * dx + (o.z - from.z) * dz) / (len * len), 0, 1);
+      if (t < 0.12 || t > 0.92) continue;
+      const px = from.x + dx * t;
+      const pz = from.z + dz * t;
+      if (dist(px, pz, o.x, o.z) < 2.3) return true;
+    }
+    return false;
   }
 
   userShoot(p) {
@@ -520,39 +657,75 @@ export class Match {
       return;
     }
     if (p.kickCd > 0) return;
+
     const dir = sign(p.team === 'home' ? 1 : -1);
     const goalX = dir * PITCH.halfL;
     const gk = this.keeperOf(p.team === 'home' ? 'away' : 'home');
-    // aim offset from stick
-    let aimZ = this.input.moveZ * 0.9;
-    if (gk) {
-      const side = sign(aimZ) || (Math.random() < 0.5 ? -1 : 1);
-      aimZ += side * (PITCH.goalWidth / 2 - 0.6) * 0.85 * (Math.abs(this.input.moveZ) > 0.2 ? 0.35 : 0.9);
+    const gw = PITCH.goalWidth / 2 - 0.45;
+
+    // Aim: the stick selects which side of the mouth to hit. Pushing laterally
+    // (in world space) picks that post; pushing straight ahead aims at the
+    // corner away from the keeper.
+    const stickZ = this.input.aimZ;
+    const lateral = Math.abs(stickZ);
+    let side;
+    if (lateral > 0.22) {
+      side = sign(stickZ);
+    } else if (gk) {
+      side = sign(p.z - gk.z) || sign(-gk.z) || 1;
+    } else {
+      side = sign(-p.z) || 1;
     }
-    aimZ = clamp(aimZ, -PITCH.goalWidth / 2 + 0.5, PITCH.goalWidth / 2 - 0.5);
-    const power = this.input.actionPower ?? 0.75;
+
+    // Blend between "safe corner" and full-power top corner.
+    const placement = gk ? 0.72 + lateral * 0.28 : 0.85;
+    let aimZ = side * gw * placement;
+    // If the keeper is already covering that side, go across him.
+    if (gk && Math.sign(gk.z) === side && Math.abs(gk.z) > gw * 0.45 && lateral < 0.6) {
+      aimZ = -side * gw * 0.9;
+    }
+    aimZ = clamp(aimZ, -gw, gw);
+
+    const power = clamp(this.input.actionPower ?? 0.75, 0.3, 1);
     const d = dist(p.x, p.z, goalX, 0);
-    const speed = clamp(19 + power * 21, 15, 39);
-    const elev = clamp(0.1 + (d - 10) * 0.006, 0.08, 0.32) + (power - 0.7) * 0.05;
-    const spin = clamp(this.input.moveX * 6, -6, 6);
+
+    // A shot from far out needs more elevation to reach the goal;
+    // a close-range shot is kept low and driven.
+    const speed = clamp(17 + power * 20, 14, 37);
+    const elev = d < 8
+      ? 0.07 + Math.random() * 0.06
+      : clamp(0.075 + d * 0.0035 + (power - 0.7) * 0.05, 0.06, 0.3);
+
+    // curl away from the keeper for a bit of style
+    const spin = gk ? -side * clamp(1.5 + power * 3.5, 0, 5) : 0;
+
     p.triggerKick(power);
     p.faceToward(goalX, aimZ, 1);
     this.kickBallGoal(p, goalX, aimZ, elev, speed, spin, p.power);
+
     const s = this.stats[p.team];
     s.shots++;
-    s.xg += clamp(0.48 - d * 0.014, 0.02, 0.55);
+    // closer and more central = higher xG
+    const central = 1 - Math.min(1, Math.abs(p.z) / (PITCH.goalWidth / 2 + 6));
+    s.xg += clamp(0.62 - d * 0.021, 0.02, 0.62) * (0.65 + central * 0.35);
     this.possessor = null;
-    this.emit('shot', { team: p.team, player: p, x: p.x, z: p.z });
+    this.emit('shot', { team: p.team, player: p, x: p.x, z: p.z, side });
   }
 
   userTackle(p) {
     if (p.tackleCd > 0) return;
-    p.tackleCd = 0.55;
+    p.tackleCd = 0.5;
     p.triggerTackle();
-    const dir = sign(p.team === 'home' ? 1 : -1);
-    const lunge = 2.0;
-    p.vx += dir * lunge * 1.2;
-    this.attemptTackle(p, PLAYER.tackleRadius + 0.55, 0.85);
+
+    // lunge toward the ball, not blindly down the pitch
+    const b = this.ball;
+    const dx = b.x - p.x;
+    const dz = b.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    p.vx += (dx / d) * 3.4;
+    p.vz += (dz / d) * 3.4;
+
+    this.attemptTackle(p, PLAYER.tackleRadius + 0.75, 0.92);
   }
 
   // ------------------------------------------------------------- ball kicks
@@ -590,6 +763,10 @@ export class Match {
     if (this.state !== 'play') return;
     if (b.inNet) return;
 
+    // A ball that has just been struck is in flight: nobody controls it and the
+    // kicker cannot magnet it back. This guard is what makes shooting work.
+    if (b.lastTouch && b.sinceKick < 0.2) return;
+
     // possession stat (smoothed by frames)
     const own = this.possessor?.team;
     if (own) this.possessionFrames[own] += dt;
@@ -599,6 +776,8 @@ export class Match {
     let bestD = Infinity;
     for (const p of this.players) {
       if (p.controlCd > 0) continue;
+      // A player who has just struck the ball cannot immediately re-take it.
+      if (b.lastTouch === p && b.sinceKick < 0.22) continue;
       const d = dist(p.x, p.z, b.x, b.z);
       const reach = p.isKeeper ? 1.5 : BALL.controlRadius + (p.speed * 0.045);
       if (d > reach) continue;
@@ -643,7 +822,12 @@ export class Match {
       }
     } else if (this.possessor) {
       const d = dist(this.possessor.x, this.possessor.z, b.x, b.z);
-      if (d > BALL.controlRadius + 0.5) this.possessor = null;
+      // a player who has just kicked the ball has released it, full stop
+      if (b.lastTouch === this.possessor && b.sinceKick < 0.25) {
+        this.possessor = null;
+      } else if (d > BALL.controlRadius + 0.5) {
+        this.possessor = null;
+      }
     }
     if (this.possessor) {
       // the ball only escapes a carrier when it is moving noticeably faster
@@ -879,7 +1063,7 @@ export class Match {
     p._sprint = d > 9 && (p._presser || teamHasBall || p.stamina > 0.35);
 
     // defenders press: tackle the carrier, at a human rate (~2 attempts/sec)
-    if (this.possessor && this.possessor.team !== p.team) {
+    if (!this.practice && this.possessor && this.possessor.team !== p.team) {
       const pd = dist(p.x, p.z, this.possessor.x, this.possessor.z);
       if (pd < PLAYER.tackleRadius + 0.7 && p.tackleCd <= 0) {
         const rate = 1.1 + this.diff.aggression * 1.9; // attempts per second
@@ -965,6 +1149,6 @@ export class Match {
 
   /** 0..1 progress through the match. */
   get progress() {
-    return clamp(this.clock / this.duration, 0, 1);
+    return Number.isFinite(this.duration) ? clamp(this.clock / this.duration, 0, 1) : 0;
   }
 }

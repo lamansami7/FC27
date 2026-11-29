@@ -136,66 +136,165 @@ export function updateAiOffBall(match, p, dt, diff) {
     return;
   }
 
+  // deterministic time source — never performance.now() inside the sim
+  const t = match.clock;
+
   let targetX;
   let targetZ;
 
   if (!possessor) {
-    // ---- loose ball: the two closest players on each side hunt it down ----
+    // ---- loose ball ----
     if (p._chase) {
-      const t = clamp(dist(p.x, p.z, ball.x, ball.z) / 18, 0, 1);
-      targetX = ball.x + ball.vx * t * 0.42;
-      targetZ = ball.z + ball.vz * t * 0.42;
+      // lead the ball's trajectory instead of chasing its current position
+      const d = dist(p.x, p.z, ball.x, ball.z);
+      const lead = clamp(d / 22, 0, 1) * 0.5;
+      targetX = ball.x + ball.vx * lead;
+      targetZ = ball.z + ball.vz * lead;
+    } else if (p._support) {
+      // second man: hold a screen behind the chase so a knock-down is ours
+      targetX = ball.x - dir * 9;
+      targetZ = ball.z * 0.6 + p.home.z * 0.4;
     } else {
-      // hold a supporting shape
-      targetX = p.home.x + (ball.x - p.home.x) * 0.35;
-      targetZ = p.home.z + (ball.z - p.home.z) * 0.3;
+      targetX = p.home.x + (ball.x - p.home.x) * 0.3;
+      targetZ = p.home.z + (ball.z - p.home.z) * 0.28;
     }
   } else if (weHaveBall) {
-    // ---- we have it: make runs, offer angles ----
-    const support = p.role === 'ST' ? 16 : p.role === 'CM' ? 11 : 6;
-    targetX = clamp(
-      p.home.x + (ball.x - p.home.x) * 0.45 + support * 0.6,
-      -PITCH.halfL + 7,
-      PITCH.halfL - 5,
-    );
-    targetZ = p.home.z + (ball.z - p.home.z) * 0.5;
+    // ------------------------------------------------------------- attack
+    const carrier = possessor;
+    const inFinalThird = (ball.x * dir) > PITCH.halfL * 0.3;
+
     if (p.role === 'ST') {
-      targetZ += Math.sin(performance.now() * 0.0006 + p.index * 2.1) * 7;
+      // Striker: make a real run in behind, then peel to the far post. Two
+      // strikers alternate near/far so they never occupy the same blade of grass.
+      const phase = Math.sin(t * 0.55 + p.index * 2.4);
+      const depth = inFinalThird ? 15 : 20;
+      targetX = ball.x + dir * (depth + phase * 4);
+      targetZ = phase * (PITCH.boxWidth * 0.32) + (p.index % 2 === 0 ? -3.2 : 3.2);
+      // don't run offside past the last man
+      const lastDef = lastDefenderX(match, team);
+      if (lastDef !== null) {
+        const limit = lastDef - dir * 1.2;
+        targetX = dir > 0 ? Math.min(targetX, limit) : Math.max(targetX, limit);
+      }
+    } else if (p.role === 'LB' || p.role === 'RB') {
+      // Full-back: overlap on the flank, but only when the ball is on our side.
+      const flank = Math.sign(p.home.z) || 1;
+      const join = inFinalThird && Math.abs(ball.z - p.home.z) < 26;
+      const push = join ? 18 : 4;
+      targetX = clamp(p.home.x + dir * push + (ball.x - p.home.x) * 0.22, -PITCH.halfL + 6, PITCH.halfL - 6);
+      targetZ = flank * (join ? PITCH.halfW - 6 : PITCH.halfW - 12);
+    } else {
+      // Midfielder: offer a passing angle *beside* the carrier, pushed forward.
+      const side = p.x < carrier.x ? -1 : 1;
+      const lateral = Math.sign(p.home.z - carrier.z) || side;
+      targetX = ball.x + dir * 7;
+      targetZ = ball.z + lateral * 11;
+      // rotate into space rather than crowding the ball
+      targetZ += Math.sin(t * 0.4 + p.index) * 3;
+      targetX = clamp(targetX, -PITCH.halfL + 8, PITCH.halfL - 8);
     }
-    if (p.role === 'LB' || p.role === 'RB') targetZ += Math.sign(p.home.z) * 5;
+
+    // Stay onside and inside the arena
+    targetX = clamp(targetX, -PITCH.halfL + 5, PITCH.halfL - 4);
+    targetZ = clamp(targetZ, -PITCH.halfW + 4, PITCH.halfW - 4);
   } else {
-    // ---- defending ----
+    // ----------------------------------------------------------- defending
     const carrier = possessor;
     const dToBall = dist(p.x, p.z, ball.x, ball.z);
 
     if (p._presser) {
-      // hunt the ball: aim slightly goal-side so we cut off the route forward
-      targetX = ball.x - dir * 0.5;
-      targetZ = ball.z;
-    } else if (p._chase && dToBall < 15) {
-      // support press: squeeze the carrier, staying between ball and goal
-      targetX = ball.x - dir * 1.8;
-      targetZ = ball.z * 0.85 + p.home.z * 0.15;
+      // Press the carrier: approach goal-side and slightly to his strong side
+      // so he is funnelled toward the touchline.
+      targetX = ball.x - dir * 0.4;
+      targetZ = ball.z + Math.sign(p.home.z || 1) * 0.35;
+    } else if (p._chase) {
+      // Aggressive second presser — cut the passing lane to the striker
+      const mate = nearestOpponentToGoal(match, team);
+      if (mate && dToBall < 22) {
+        targetX = lerp2(ball.x, mate.x, 0.45) - dir * 1.6;
+        targetZ = lerp2(ball.z, mate.z, 0.45);
+      } else {
+        targetX = ball.x - dir * 2.2;
+        targetZ = ball.z * 0.8 + p.home.z * 0.2;
+      }
     } else {
-      // block the path to goal, keep the defensive line compact
-      const holder = carrier || ball;
-      targetX = holder.x - dir * 4.5;
-      targetZ = holder.z * 0.45 + p.home.z * 0.55;
-      // don't let attackers stand in behind
-      targetX = Math.min(targetX, p.home.x + 14);
-      if (dir < 0) targetX = Math.max(targetX, p.home.x - 14);
+      // Zonal marking: hold the shape, but pick up the nearest attacker who
+      // wanders into your zone instead of standing on a fixed dot.
+      const mark = nearestAttackerInZone(match, p, team);
+      if (mark) {
+        targetX = lerp2(p.home.x, mark.x, 0.55) - dir * 2.4;
+        targetZ = lerp2(p.home.z, mark.z, 0.6);
+      } else {
+        const holder = carrier || ball;
+        targetX = holder.x - dir * 5.5;
+        targetZ = holder.z * 0.4 + p.home.z * 0.6;
+      }
+      // never get caught upfield: stay behind the ball when it is behind us
+      if (ball.x * dir > p.home.x * dir) {
+        targetX = Math.min(dir > 0 ? targetX : -targetX, dir > 0 ? ball.x - dir * 3 : -(ball.x - dir * 3));
+        targetX = dir > 0 ? Math.min(targetX, ball.x - 3) : Math.max(targetX, ball.x + 3);
+      }
+      // compress toward the goal we defend, keeping the back line together
+      targetZ = clamp(targetZ, -PITCH.halfW + 5, PITCH.halfW - 5);
     }
   }
 
-  // ---- arena safety: never wander into the boards or past the goal line ----
-  p.aiTarget.x = clamp(targetX, -PITCH.halfL + 4, PITCH.halfL - 4);
-  p.aiTarget.z = clamp(targetZ, -PITCH.halfW + 3.5, PITCH.halfW - 3.5);
+  // ---- arena safety ----
+  // Players must be able to reach a ball sitting against the boards, so the
+  // clamp leaves only a body's width — anything tighter creates dead balls that
+  // no AI can ever collect.
+  p.aiTarget.x = clamp(targetX, -PITCH.halfL + 2, PITCH.halfL - 2);
+  p.aiTarget.z = clamp(targetZ, -PITCH.halfW + 1.1, PITCH.halfW - 1.1);
 }
 
-/**
- * Goalkeeper: hold a line between the ball and the goal it DEFENDS,
- * narrowing the angle and sweeping up loose through balls.
- */
+const lerp2 = (a, b, t) => a + (b - a) * t;
+
+/** x of the deepest outfield defender on the opposing team (for offside). */
+function lastDefenderX(match, team) {
+  let best = null;
+  for (const o of match.players) {
+    if (o.team === team || o.isKeeper) continue;
+    if (best === null) best = o.x;
+    else {
+      const dir = dirOf(team);
+      if (dir > 0 ? o.x < best : o.x > best) best = o.x;
+    }
+  }
+  return best;
+}
+
+/** The opponent closest to the goal we are defending — usually their striker. */
+function nearestOpponentToGoal(match, team) {
+  const dir = dirOf(team);
+  const goalX = -dir * PITCH.halfL;
+  let best = null;
+  let bestD = Infinity;
+  for (const o of match.players) {
+    if (o.team === team || o.isKeeper) continue;
+    const d = Math.abs(o.x - goalX) + Math.abs(o.z) * 0.4;
+    if (d < bestD) {
+      bestD = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
+/** Nearest opposing outfield player inside this defender's zone. */
+function nearestAttackerInZone(match, p, team) {
+  let best = null;
+  let bestD = Infinity;
+  for (const o of match.players) {
+    if (o.team === team || o.isKeeper) continue;
+    const d = dist(p.home.x, p.home.z, o.x, o.z);
+    if (d < 22 && d < bestD) {
+      bestD = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
 export function updateAiKeeper(match, p, dt, diff) {
   const team = p.team;
   const attackDir = dirOf(team);
@@ -251,12 +350,21 @@ export function decideOnBall(match, p, dt, diff) {
   if (p.kickCd > 0) return null;
 
   // --- shoot, if we are in range ---
+  // Attackers should be hungry in the box: the old thresholds left them
+  // passing sideways inside the six-yard box.
   if (gd < diff.aiShotRange) {
     const shot = chooseShot(match, p, diff.accuracy);
-    const clearLook = gd < 15 && pressure <= 1;
-    const speculative = pressure === 0 && gd < 24;
-    if (shot && (clearLook || speculative || (p.decisionTimer <= 0 && Math.random() < diff.aggression * 0.55))) {
-      p.decisionTimer = 0.45 + Math.random() * 0.4;
+    const clearLook = gd < 16 && pressure <= 1;
+    const speculative = pressure === 0 && gd < diff.aiShotRange * 0.85;
+    const inBox = gd < 17;
+    if (
+      shot &&
+      (clearLook ||
+        speculative ||
+        inBox ||
+        (p.decisionTimer <= 0 && Math.random() < diff.aggression * 0.8))
+    ) {
+      p.decisionTimer = 0.35 + Math.random() * 0.3;
       return { type: 'shoot', shot };
     }
   }
@@ -274,15 +382,15 @@ export function decideOnBall(match, p, dt, diff) {
   }
 
   // --- pass to a better-placed teammate ---
-  const pass = bestPass(match, p, 40);
+  const pass = bestPass(match, p, 42);
   if (pass) {
     const ahead = (pass.player.x - p.x) * dir;
     const openSpace = pass.score > 6;
     // pass more often when it is progressive; otherwise carry
-    if (ahead > 3 && (openSpace || Math.random() < 0.4 + diff.accuracy * 0.25)) {
+    if (ahead > 2 && (openSpace || Math.random() < 0.5 + diff.accuracy * 0.3)) {
       return { type: 'pass', target: pass.player };
     }
-    if (pressure === 0 && ahead > 12 && Math.random() < 0.45) {
+    if (pressure === 0 && ahead > 12 && Math.random() < 0.55) {
       return { type: 'pass', target: pass.player }; // long switch
     }
   }

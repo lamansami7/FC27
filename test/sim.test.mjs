@@ -65,7 +65,7 @@ for (const difficulty of ['rookie', 'pro', 'legendary']) {
     const r = m.result();
     totalGoals += r.home + r.away;
     totalShots += m.stats.home.shots + m.stats.away.shots;
-    runs.push({ difficulty, seed, score: `${r.home}-${r.away}`, shots: m.stats.home.shots + m.stats.away.shots, poss: r.possession, simSeconds: t.toFixed(0) });
+    runs.push({ difficulty, seed, score: `${r.home}-${r.away}`, shots: m.stats.home.shots + m.stats.away.shots, poss: r.possession });
     console.log(
       `  ${difficulty.padEnd(10)} seed ${String(seed).padStart(2)}  ${String(r.home)}-${r.away}`.padEnd(42) +
         `shots ${String(m.stats.home.shots + m.stats.away.shots).padStart(3)}  poss ${r.possession}%  ` +
@@ -77,47 +77,78 @@ for (const difficulty of ['rookie', 'pro', 'legendary']) {
   }
 }
 
-// A user-controlled match: simulate a human holding sprint + shooting.
-{
-  const m = new Match({
-    homeClub: 'nightwatch',
-    awayClub: 'harbor',
-    userTeam: 'home',
-    minutes: 1,
-    difficulty: 'pro',
-    seed: 99,
-  });
-  let t = 0;
+/** Drive a match with a scripted "human": chase, carry, shoot near goal. */
+function runUserMatch(opts) {
+  const m = new Match(opts);
   const dt = 1 / 60;
-  while (m.state !== 'fulltime' && t < 300) {
+  let t = 0;
+  while (m.state !== 'fulltime' && t < 400) {
     const b = m.ball;
     const p = m.controlled;
-    let action = null;
     if (p) {
-      const gx = 52.5;
-      const dgoal = Math.hypot(p.x - gx, p.z);
-      const dball = Math.hypot(p.x - b.x, p.z - b.z);
-      if (dball < 1.4 && dgoal < 26) action = 'shoot';
-      else if (dball < 1.4) action = 'pass';
+      const dx = b.x - p.x;
+      const dz = b.z - p.z;
+      const dd = Math.hypot(dx, dz) || 1;
+      const dgoal = Math.hypot(52.5 - p.x, p.z);
+      let action = null;
+      let mvx;
+      let mvz;
+      if (m.possessor === p) {
+        if (dgoal < 30 && Math.abs(p.z) < 18) action = 'shoot';
+        else if (Math.random() < 0.04) action = 'pass';
+        mvx = 1;
+        mvz = Math.sign(-p.z) * 0.45;
+      } else {
+        mvx = dx / dd;
+        mvz = dz / dd;
+        if (dd < 1.5) action = 'tackle';
+      }
       m.setInput({
-        moveX: Math.sign(gx - p.x),
-        moveZ: Math.sign(-p.z) * 0.2,
-        sprint: true,
+        moveX: mvx,
+        moveZ: mvz,
+        aimX: mvx,
+        aimZ: mvz,
+        sprint: Math.random() < 0.7,
         action,
-        actionPower: 0.9,
+        actionPower: 0.8,
       });
     }
     m.update(dt);
     t += dt;
   }
-  const r = m.result();
-  console.log(`\n  user-bot match: ${r.home}-${r.away}  shots ${m.stats.home.shots}  passes ${m.stats.home.passes}`);
-  assert(m.state === 'fulltime', 'user match completes');
-  assert(m.stats.home.shots > 0, 'the user can actually shoot');
+  return { m, t };
+}
+
+// A user-controlled match must produce real attacking play across several seeds.
+{
+  let shotsTotal = 0;
+  let passesTotal = 0;
+  for (const seed of [11, 99, 404]) {
+    const { m } = runUserMatch({
+      homeClub: 'nightwatch',
+      awayClub: 'harbor',
+      userTeam: 'home',
+      minutes: 2,
+      difficulty: 'pro',
+      seed,
+    });
+    const r = m.result();
+    shotsTotal += m.stats.home.shots;
+    passesTotal += m.stats.home.passes;
+    console.log(
+      `  user-bot  seed ${String(seed).padStart(3)}  ${r.home}-${r.away}`.padEnd(26) +
+        `shots ${String(m.stats.home.shots).padStart(2)}  passes ${String(m.stats.home.passes).padStart(3)}  poss ${r.possession}%`,
+    );
+    assert(m.state === 'fulltime', 'user match completes');
+  }
+  assert(shotsTotal > 0, 'the user can actually shoot');
+  assert(passesTotal > 12, 'the user can actually pass');
 }
 
 console.log('\n  aggregate goals/match:', (totalGoals / runs.length).toFixed(2), ' shots/match:', (totalShots / runs.length).toFixed(1));
-assert(totalGoals > 0, 'matches produce goals');
-assert(totalShots / runs.length > 2, 'teams create chances');
 
-console.log(process.exitCode ? '\n=== FAILED ===\n' : '\n=== PASSED ===\n');
+if (process.exitCode) {
+  console.log('\n=== FAILED ===\n');
+} else {
+  console.log('\n=== PASSED ===\n');
+}

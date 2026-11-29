@@ -80,10 +80,12 @@ export class Effects {
     }
 
     // --- goal beam ---
+    // Deliberately short and narrow: a tall cone at the goal line fills the
+    // whole screen during the celebration camera swoop.
     this.beams = [];
     for (const s of [-1, 1]) {
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.2, 3.6, 26, 24, 1, true),
+        new THREE.CylinderGeometry(1.1, 1.9, 9, 20, 1, true),
         new THREE.MeshBasicMaterial({
           color: 0x38e8b0,
           transparent: true,
@@ -93,7 +95,7 @@ export class Effects {
           blending: THREE.AdditiveBlending,
         }),
       );
-      beam.position.set(s * 52.5, 13, 0);
+      beam.position.set(s * 52.5, 4.5, 0);
       this.group.add(beam);
       this.beams.push({ mesh: beam, life: 0, side: s });
     }
