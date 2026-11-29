@@ -1,6 +1,22 @@
 import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
-import { makeCrowdTexture, makeGlowTexture, makeNetTexture, makePitchTexture } from './materials.js';
+import {
+  makeCrowdTexture,
+  makeGlowTexture,
+  makeNetTexture,
+  makePitchNormal,
+  makePitchRoughness,
+  makePitchTexture,
+} from './materials.js';
+import { buildLightShafts, buildMotes, buildScoreboard } from './atmosphere.js';
+import {
+  buildBowl,
+  buildCrowdInstance,
+  buildPylons,
+  buildRoof,
+  populateCrowd,
+  randAt,
+} from './bowl.js';
 
 const LINE_Y = 0.012;
 const LINE_W = 0.16;
@@ -40,6 +56,77 @@ function arc(cx, cz, radius, start, end, segments = 64) {
  * Builds the whole arena: pitch, markings, goals, nets, boards, stands,
  * floodlights and the ambient night dome.
  */
+/**
+ * Lay out every spectator of one InstancedMesh across all four sides of the
+ * bowl, in row order, leaving aisle gaps. Rows are jittered so it never reads as
+ * a grid.
+ */
+function placeCrowd(mesh, rows, total, rand) {
+  const HL = PITCH.halfL;
+  const HW = PITCH.halfW;
+  const start = 3.4;
+  const depth = 27;
+  const rise = 21.0;
+
+  // Ends get a proportional share of the seats: their stand is shorter, so
+  // they need fewer per row, but they still fill the whole rake.
+  const specs = [
+    { key: 'n', half: HL + 22, share: 0.3 },
+    { key: 's', half: HL + 22, share: 0.3 },
+    { key: 'e', half: HW + 22, share: 0.2 },
+    { key: 'w', half: HW + 22, share: 0.2 },
+  ];
+
+  const matrix = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+
+  let i = 0;
+  for (const spec of specs) {
+    const perSide = Math.floor(total * spec.share);
+    const perRow = Math.max(8, Math.floor(perSide / rows));
+
+    for (let r = 0; r < rows && i < total; r++) {
+      const t = (r + 1) / rows;
+      const out = start + t * depth;
+      const up = 0.7 + t * (rise - 0.7);
+
+      for (let c = 0; c < perRow && i < total; c++) {
+        if (c > 0 && c % 34 === 0) continue; // narrow aisle
+
+        const along = -spec.half + (c / Math.max(1, perRow - 1)) * spec.half * 2;
+        const ja = (rand() - 0.5) * 0.4;
+        const ju = (rand() - 0.5) * 0.14;
+        const a = along + ja;
+        const u = up + ju;
+
+        if (spec.key === 'n') {
+          pos.set(a, u, HW + out);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+        } else if (spec.key === 's') {
+          pos.set(a, u, -(HW + out));
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
+        } else if (spec.key === 'e') {
+          pos.set(HL + out, u, a);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+        } else {
+          pos.set(-(HL + out), u, a);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+        }
+
+        const s = 0.88 + rand() * 0.34;
+        scl.set(s, s, s);
+        matrix.compose(pos, q, scl);
+        mesh.setMatrixAt(i, matrix);
+        i++;
+      }
+    }
+  }
+  mesh.count = i;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
 export function buildStadium(scene, renderer) {
   const root = new THREE.Group();
   scene.add(root);
@@ -52,7 +139,10 @@ export function buildStadium(scene, renderer) {
   pitchGeo.rotateX(-Math.PI / 2);
   const pitchMat = new THREE.MeshStandardMaterial({
     map: makePitchTexture(renderer),
-    roughness: 0.88,
+    normalMap: makePitchNormal(),
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: makePitchRoughness(),
+    roughness: 0.92,
     metalness: 0.0,
     color: 0xffffff,
   });
@@ -60,14 +150,29 @@ export function buildStadium(scene, renderer) {
   pitch.receiveShadow = true;
   root.add(pitch);
 
-  // Outer apron (running track style dark surround)
-  const apronGeo = new THREE.RingGeometry(0, 1, 4, 1);
-  const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry(160, 118).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x0a1220, roughness: 1 }),
-  );
-  apron.position.y = -0.02;
-  root.add(apron);
+
+  // Outer apron: four strips forming a ring around the pitch, so the lit surface
+  // has a hard edge instead of bleeding into pale grey. Built as strips rather
+  // than one big plane underneath, which z-fights and swallows the grass.
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x03060d, roughness: 1, metalness: 0 });
+  const pitchW = HL * 2 + 14;
+  const pitchD = HW * 2 + 12;
+  const outerW = pitchW + 34;
+  const outerD = pitchD + 34;
+  const stripX = (outerW - pitchW) / 2;
+  const stripZ = (outerD - pitchD) / 2;
+  const apronPieces = [
+    { w: outerW, d: stripZ, x: 0, z: (pitchD / 2 + stripZ / 2) },
+    { w: outerW, d: stripZ, x: 0, z: -(pitchD / 2 + stripZ / 2) },
+    { w: stripX, d: pitchD, x: pitchW / 2 + stripX / 2, z: 0 },
+    { w: stripX, d: pitchD, x: -(pitchW / 2 + stripX / 2), z: 0 },
+  ];
+  for (const p of apronPieces) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.d).rotateX(-Math.PI / 2), apronMat);
+    m.position.set(p.x, -0.06, p.z);
+    m.receiveShadow = true;
+    root.add(m);
+  }
 
   // ---------------------------------------------------------------- markings
   const markings = new THREE.Group();
@@ -185,7 +290,48 @@ export function buildStadium(scene, renderer) {
   }
 
   // ---------------------------------------------------------------- stands
-  const stands = buildStands();
+  // ------------------------------------------------------- stadium bowl
+  // Steep raked tiers + instanced crowd + cantilevered roof. The old arena was
+  // three shallow boxes, so the camera had nothing to frame against.
+  const crowdPalette = [];
+  const crowdColors = [
+    0x38e8b0, 0x7c6cff, 0xff5a7a, 0xffd166,
+    0x8be9ff, 0xf4f0ff, 0x2f7bff, 0x1e2a44,
+  ];
+  for (const c of crowdColors) crowdPalette.push(new THREE.Color(c));
+
+  // Tint must stay dark: the crowd texture already carries the colour, and a
+  // light tint multiplied over it turns every stand surface into pale concrete.
+  const crowdMat = new THREE.MeshStandardMaterial({
+    map: makeCrowdTexture(renderer),
+    color: 0x30384d,
+    roughness: 0.94,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const stands = new THREE.Group();
+  stands.add(buildBowl(crowdMat));
+  stands.add(buildRoof());
+  stands.add(buildPylons());
+
+  // ---------------------------------------------------------- atmosphere
+  // Volumetric light shafts, drifting motes and the centre-hung scoreboard.
+  // These are what give the arena vertical depth beyond the pitch plane.
+  const shafts = buildLightShafts();
+  stands.add(shafts);
+  const motes = buildMotes(300);
+  stands.add(motes);
+  const scoreboard = buildScoreboard();
+  stands.add(scoreboard);
+
+  // crowd: ~7k instanced spectators on the rake
+  const crowdCount = 11500;
+  const crowd = buildCrowdInstance(crowdCount, crowdPalette);
+  const rand = randAt(20271129);
+  const rows = 34;
+  placeCrowd(crowd, rows, crowdCount, rand);
+
+  stands.add(crowd);
   root.add(stands);
 
   // ---------------------------------------------------------------- lights
@@ -198,6 +344,9 @@ export function buildStadium(scene, renderer) {
 
   return {
     root,
+    shafts,
+    motes,
+    scoreboard,
     pitch,
     markings,
     goals,
@@ -282,122 +431,7 @@ function buildGoal(s) {
   return g;
 }
 
-function buildStands() {
-  const group = new THREE.Group();
-  const crowd = makeCrowdTexture();
-  const HL = PITCH.halfL;
-  const HW = PITCH.halfW;
 
-  const tiers = [
-    { inset: 5.2, height: 1.1, rows: 3, color: 0x101a2c },
-    { inset: 9.4, height: 2.4, rows: 5, color: 0x0c1524 },
-    { inset: 15.0, height: 4.2, rows: 7, color: 0x091120 },
-  ];
-
-  for (const side of [-1, 1]) {
-    // long sides (north/south)
-    for (const tier of tiers) {
-      const z = side * (HW + tier.inset);
-      const w = HL * 2 + 30 + tier.inset;
-      const geo = new THREE.BoxGeometry(w, tier.height, 4.2);
-      const mat = new THREE.MeshStandardMaterial({ color: tier.color, roughness: 0.9 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(0, tier.height / 2, z);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-
-      // crowd plane on top
-      const cm = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, 4.0).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ map: crowd, transparent: true, opacity: 0.95, color: 0xffffff, fog: true }),
-      );
-      cm.position.set(0, tier.height + 0.01, z);
-      group.add(cm);
-    }
-  }
-
-  // ends
-  for (const side of [-1, 1]) {
-    for (const tier of tiers) {
-      const x = side * (HL + tier.inset + 3);
-      const w = HW * 2 + 26 + tier.inset;
-      const geo = new THREE.BoxGeometry(4.2, tier.height, w);
-      const mat = new THREE.MeshStandardMaterial({ color: tier.color, roughness: 0.9 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, tier.height / 2, 0);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-      const cm = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.0, w).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ map: crowd, transparent: true, opacity: 0.95 }),
-      );
-      cm.position.set(x, tier.height + 0.01, 0);
-      group.add(cm);
-    }
-  }
-
-  // stadium roof: a covered bowl with neon trim under the lip
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x080d18,
-    roughness: 0.82,
-    metalness: 0.28,
-    side: THREE.DoubleSide,
-  });
-  const trimMat = new THREE.MeshBasicMaterial({ color: 0x2fd6b4, transparent: true, opacity: 0.5 });
-  const trimMat2 = new THREE.MeshBasicMaterial({ color: 0x2f6bff, transparent: true, opacity: 0.35 });
-
-  const ROOF_Y = 15.5;
-  const innerZ = HW + 9.5;
-  const outerZ = HW + 30;
-  const innerX = HL + 9.5;
-  const outerX = HL + 30;
-
-  // long-side canopies, sloping slightly upward toward the crowd
-  for (const side of [-1, 1]) {
-    const w = outerX * 2 + 20;
-    const depth = outerZ - innerZ;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, depth), roofMat);
-    roof.position.set(0, ROOF_Y + 1.4, side * (innerZ + depth / 2));
-    group.add(roof);
-
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(w, 1.5, 0.35), roofMat);
-    fascia.position.set(0, ROOF_Y + 0.7, side * innerZ);
-    group.add(fascia);
-
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, 0.1), trimMat);
-    trim.position.set(0, ROOF_Y + 0.06, side * (innerZ - 0.2));
-    group.add(trim);
-
-    // floodlight strip hidden under the canopy
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.16, 0.5), trimMat2);
-    strip.position.set(0, ROOF_Y - 0.1, side * (innerZ + 0.9));
-    group.add(strip);
-
-    // support columns
-    for (const cx of [-outerX + 8, 0, outerX - 8]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, ROOF_Y + 1.5, 8), roofMat);
-      col.position.set(cx, (ROOF_Y + 1.5) / 2, side * (innerZ + depth * 0.9));
-      group.add(col);
-    }
-  }
-
-  // end canopies
-  for (const side of [-1, 1]) {
-    const d = outerX - innerX;
-    const w = outerZ * 2 + 20;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(d, 0.45, w), roofMat);
-    roof.position.set(side * (innerX + d / 2), ROOF_Y + 1.4, 0);
-    group.add(roof);
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.5, w), roofMat);
-    fascia.position.set(side * innerX, ROOF_Y + 0.7, 0);
-    group.add(fascia);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, w), trimMat);
-    trim.position.set(side * (innerX - 0.2), ROOF_Y + 0.06, 0);
-    group.add(trim);
-  }
-
-  return group;
-}
 
 function buildFloodlights(root) {
   const group = new THREE.Group();
@@ -433,7 +467,7 @@ function buildFloodlights(root) {
     panel.lookAt(0, 0, 0);
     group.add(panel);
 
-    const spot = new THREE.SpotLight(0xeaf6ff, 120, 260, Math.PI / 4.2, 0.72, 1.1);
+    const spot = new THREE.SpotLight(0xeaf6ff, 190, 300, Math.PI / 3.9, 0.68, 1.05);
     spot.position.set(x - sx * 2.4, 25, z - sz * 2.4);
     spot.target.position.set(0, 1, 0);
     // dynamic shadows come from the overhead rig only — four extra shadow
@@ -445,7 +479,7 @@ function buildFloodlights(root) {
 
   // Base illumination: a bright overhead "stadium roof" light keeps every
   // surface readable, then the four corner floods model the real rig.
-  const top = new THREE.DirectionalLight(0xf4f9ff, 0.62);
+  const top = new THREE.DirectionalLight(0xf4f9ff, 0.68);
   top.position.set(18, 60, 26);
   top.castShadow = true;
   top.shadow.mapSize.set(1536, 1536);
@@ -462,7 +496,20 @@ function buildFloodlights(root) {
   const hemi = new THREE.HemisphereLight(0x9cc0e8, 0x0c2018, 0.42);
   group.add(hemi);
 
-  const fill = new THREE.DirectionalLight(0x7ea8e8, 0.16);
+  // Dedicated bowl fill: a soft ambient plus four downward-facing washes so the
+  // seating and roof structure read at night instead of silhouetting to black.
+  const bowlAmbient = new THREE.AmbientLight(0x8fb4e8, 0.3);
+  group.add(bowlAmbient);
+
+  for (const [sx, sz] of targets) {
+    const wash = new THREE.SpotLight(0xcfe4ff, 40, 190, Math.PI / 2.6, 0.95, 1.4);
+    wash.position.set(sx * 26, 30, sz * 26);
+    wash.target.position.set(sx * 72, 12, sz * 62);
+    group.add(wash);
+    group.add(wash.target);
+  }
+
+  const fill = new THREE.DirectionalLight(0x7ea8e8, 0.2);
   fill.position.set(-26, 34, -22);
   group.add(fill);
 

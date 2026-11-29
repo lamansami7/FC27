@@ -10,31 +10,34 @@ import { clamp, lerp } from '../game/math.js';
  */
 const PRESETS = {
   broadcast: {
-    height: 32,
-    back: 30,
+    height: 19,
+    back: 11,
     lateral: 0.28,
-    lookAhead: 4,
+    lookAhead: 0,
+    lookUp: 2.5,
     smoothing: 3.4,
-    fov: 31,
+    fov: 36,
     // the camera sits *behind* the action looking along -z
     mode: 'side',
   },
   tv: {
-    height: 46,
-    back: 34,
+    height: 21,
+    back: 9,
     lateral: 0.06,
-    lookAhead: 1,
+    lookAhead: 0,
+    lookUp: 1.5,
     smoothing: 2.8,
-    fov: 30,
+    fov: 42,
     mode: 'side',
   },
   closeup: {
-    height: 17,
-    back: 4,
+    height: 12,
+    back: 6,
     lateral: 0.2,
-    lookAhead: 6,
+    lookAhead: 3,
+    lookUp: 1.5,
     smoothing: 4.2,
-    fov: 44,
+    fov: 48,
     mode: 'side',
   },
   player: {
@@ -42,6 +45,7 @@ const PRESETS = {
     back: 11,
     lateral: 0,
     lookAhead: 9,
+    lookUp: 2.2,
     smoothing: 5.4,
     fov: 55,
     mode: 'behind',
@@ -228,21 +232,25 @@ export class MatchCamera {
       desiredZ = ctrl.z - fzDir * back * 0.75;
       desiredY = preset.height;
       lookX = ctrl.x + fxDir * preset.lookAhead;
-      lookZ = ctrl.z + fzDir * preset.lookAhead;
-      lookY = 1.1;
+      // bias the look target away from the near touchline so the far stand is
+      // in frame rather than a wall of foreground grass
+      lookZ = ctrl.z + fzDir * preset.lookAhead - 7;
+      lookY = 1.6;
     } else {
       // Side-on rig: the camera always stands OUTSIDE the touchline so the frame
       // is filled with the field rather than the near-side grass. It pans along
       // the length of the pitch with the ball and leans in for goalmouth action.
       const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
-      desiredX = clamp(fx * 0.92, -PITCH.halfL + 20, PITCH.halfL - 20) + lateralDrift;
-      desiredZ = PITCH.halfW + preset.back;
-      desiredY = preset.height * (1 - clamp((Math.abs(fx) - 20) / 60, 0, 1) * 0.1);
+      desiredX = clamp(fx * 0.86, -PITCH.halfL + 30, PITCH.halfL - 30) + lateralDrift;
+      // sit just outside the advertising boards, in the front rows
+      // stand above the front of the rake so the near crowd never fills the lens
+      desiredZ = PITCH.halfW + 9 + preset.back;
+      desiredY = preset.height;
       lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
-      lookZ = fz + clamp(ball.vz * 0.08, -2.5, 2.5);
-      // aim slightly beyond the ball so the horizon, stands and far goal all sit
-      // in the upper half of the frame instead of emptying the top third
-      lookY = 1.6;
+      // look across to the far side of the pitch, not straight at the ball —
+      // that is what puts the opposite stand, its crowd and the roof in frame
+      lookZ = clamp(fz * 0.5 - 16, -PITCH.halfW, PITCH.halfW);
+      lookY = preset.lookUp ?? 3;
     }
 
     const k = 1 - Math.exp(-preset.smoothing * dt);

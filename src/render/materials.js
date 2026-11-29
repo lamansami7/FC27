@@ -7,6 +7,86 @@ function cached(key, make) {
   return cache.get(key);
 }
 
+/**
+ * Grass normal map: a tileable blade pattern plus broad mow bands whose normals
+ * alternate so the stripes actually catch the floodlights. This is what makes a
+ * flat plane read as turf under a night rig.
+ */
+export function makePitchNormal() {
+  return cached('pitchNormal', () => {
+    const S = 512;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+
+    // neutral normal
+    ctx.fillStyle = 'rgb(128,128,255)';
+    ctx.fillRect(0, 0, S, S);
+
+    // blades: short strokes leaning in the light direction
+    for (let i = 0; i < 9000; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const lean = (Math.random() - 0.5) * 70;
+      const lum = 128 + lean;
+      const b = 255 - Math.abs(lean) * 0.5;
+      ctx.strokeStyle = `rgba(${Math.round(lum)},${Math.round(128 + lean * 0.35)},${Math.round(b)},0.5)`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + lean * 0.14, y - 2.2);
+      ctx.stroke();
+    }
+
+    // mow bands: alternate the normal's X tilt so light skims differently
+    const bands = 16;
+    for (let i = 0; i < bands; i++) {
+      const w = S / bands;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(150,128,255,0.28)' : 'rgba(106,128,255,0.28)';
+      ctx.fillRect(i * w, 0, w, S);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 4);
+    tex.colorSpace = THREE.NoColorSpace;
+    return tex;
+  });
+}
+
+/** Roughness map so worn areas in front of goal look drier than the flanks. */
+export function makePitchRoughness() {
+  return cached('pitchRough', () => {
+    const S = 256;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#b8b8b8';
+    ctx.fillRect(0, 0, S, S);
+    // slightly glossier down the middle where the ball rolls
+    const g = ctx.createLinearGradient(0, 0, S, 0);
+    g.addColorStop(0, 'rgba(150,150,150,0.5)');
+    g.addColorStop(0.5, 'rgba(190,190,190,0.5)');
+    g.addColorStop(1, 'rgba(150,150,150,0.5)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = `rgba(${180 + Math.random() * 60},0,0,0)`;
+      ctx.globalAlpha = 0.05;
+      ctx.fillRect(Math.random() * S, Math.random() * S, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.NoColorSpace;
+    return tex;
+  });
+}
+
 /** Procedural grass with mowing stripes + subtle noise. */
 export function makePitchTexture(renderer) {
   return cached('pitch', () => {
@@ -180,7 +260,7 @@ export function makeCrowdTexture() {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
-    tex.repeat.set(6, 1);
+    tex.repeat.set(10, 3);
     return tex;
   });
 }

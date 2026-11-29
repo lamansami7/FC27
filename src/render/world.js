@@ -32,7 +32,7 @@ export class World {
     this.renderer = renderer;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x060b16, 120, 320);
+    scene.fog = new THREE.Fog(0x070d1a, 260, 620);
     this.scene = scene;
 
     const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.4, 700);
@@ -188,6 +188,14 @@ export class World {
         strip.material.opacity = 0.45 + Math.sin(t * 1.4 + i) * 0.18;
       }
     });
+
+    // drift the volumetric shafts, motes and scoreboard pulse
+    const atmosT = performance.now() * 0.001;
+    this.stadium.shafts?.userData?.update?.(atmosT);
+    this.stadium.motes?.userData?.update?.(atmosT);
+    if (this.stadium.scoreboard) {
+      this.stadium.scoreboard.rotation.y += dt * 0.06;
+    }
 
     if (this.useBloom && this.postfx) this.postfx.render(dt);
     else this.renderer.render(this.scene, this.camera);

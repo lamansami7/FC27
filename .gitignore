@@ -6,3 +6,5 @@ dist/
 # local test artifacts
 test/shots/
 test/shots-new/
+shots/
+shot.mjs
