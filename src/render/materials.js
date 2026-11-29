@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+
+const cache = new Map();
+
+function cached(key, make) {
+  if (!cache.has(key)) cache.set(key, make());
+  return cache.get(key);
+}
+
+/** Procedural grass with mowing stripes + subtle noise. */
+export function makePitchTexture(renderer) {
+  return cached('pitch', () => {
+    const W = 2048;
+    const H = 2048;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+
+    // base pitch green, slightly desaturated for a night look
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#0d5a33');
+    g.addColorStop(0.5, '#0b4b2b');
+    g.addColorStop(1, '#0a3f27');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // mowing stripes down the pitch (alternating light/dark bands)
+    const stripes = 22;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.05)';
+      ctx.fillRect((i * W) / stripes, 0, W / stripes, H);
+    }
+    // subtle diagonal mow pattern for depth
+    ctx.save();
+    ctx.globalAlpha = 0.035;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 26;
+    for (let i = -H; i < W; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + H, H);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // grain
+    const img = ctx.getImageData(0, 0, W, H);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (Math.random() - 0.5) * 16;
+      d[i] = Math.max(0, Math.min(255, d[i] + n));
+      d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+      d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n * 0.7));
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // faint wear around the goals and centre
+    const wear = (x, y, r) => {
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(120, 100, 60, 0.10)');
+      rg.addColorStop(1, 'rgba(120, 100, 60, 0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    wear(W * 0.08, H * 0.5, 260);
+    wear(W * 0.92, H * 0.5, 260);
+    wear(W * 0.5, H * 0.5, 300);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 1);
+    return tex;
+  });
+}
+
+/** Ball texture: classic truncated-icosahedron-ish panel look. */
+export function makeBallTexture() {
+  return cached('ball', () => {
+    const S = 512;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f6f8fb';
+    ctx.fillRect(0, 0, S, S);
+
+    // pentagon panels in a repeating pattern
+    const panel = (cx, cy, r, rot) => {
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = rot + (i / 5) * Math.PI * 2 - Math.PI / 2;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#101722';
+      ctx.fill();
+    };
+
+    const step = S / 4;
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 5; col++) {
+        const off = row % 2 ? step / 2 : 0;
+        panel(col * step + off, row * step, step * 0.42, row * 0.4);
+      }
+    }
+    // thin seams
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, S - 2, S - 2);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  });
+}
+
+/** Net texture with transparency (alpha from a weave pattern). */
+export function makeNetTexture() {
+  return cached('net', () => {
+    const S = 256;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    const n = 16;
+    for (let i = 0; i <= n; i++) {
+      const p = (i / n) * S;
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, S);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(S, p);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(8, 3);
+    return tex;
+  });
+}
+
+/** Crowd texture — thousands of little dots with light variation. */
+export function makeCrowdTexture() {
+  return cached('crowd', () => {
+    const W = 1024;
+    const H = 512;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#070b12';
+    ctx.fillRect(0, 0, W, H);
+    const palette = ['#38e8b0', '#7c6cff', '#ff5a7a', '#ffd166', '#8be9ff', '#f4f0ff', '#2f7bff'];
+    for (let i = 0; i < 14000; i++) {
+      const x = Math.random() * W;
+      const y = Math.random() * H;
+      const s = 1 + Math.random() * 2.2;
+      const col = palette[Math.floor(Math.random() * palette.length)];
+      ctx.globalAlpha = 0.12 + Math.random() * 0.5;
+      ctx.fillStyle = collider(col);
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(6, 1);
+    return tex;
+  });
+}
+
+function collider(c) {
+  return c;
+}
+
+/** A soft radial glow used for sprites / light pools. */
+export function makeGlowTexture(color = '#38e8b0') {
+  return cached(`glow-${color}`, () => {
+    const S = 256;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0, color);
+    g.addColorStop(0.25, hexA(color, 0.55));
+    g.addColorStop(1, hexA(color, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+}
+
+function hexA(hex, a) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+export function disposeCache() {
+  for (const v of cache.values()) if (v?.dispose) v.dispose();
+  cache.clear();
+}
