@@ -1,0 +1,20 @@
+{
+  "name": "fc27-night-league",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "FC27 Night League \u2014 a 3D browser football game",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "node test/sim.test.mjs",
+    "test:visual": "node test/visual.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}
