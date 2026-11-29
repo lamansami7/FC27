@@ -312,9 +312,13 @@ function buildCrowdInstance(count, palette) {
         else if (idx == 5) c = uPalette[5];
         else if (idx == 6) c = uPalette[6];
         else c = uPalette[7];
-        // heads are a shade lighter than torsos
-        c *= 0.75 + vLift * 0.5;
-        gl_FragColor = vec4(c, 0.95);
+        // Ambient occlusion between rows: dark at the base, brighter near the
+        // shoulders. Without this the crowd reads as a flat field of confetti.
+        float ao = smoothstep(0.0, 0.9, vLift);
+        c *= 0.78 + ao * 0.66;
+        // occasional phone flash in the stands
+        c += vec3(0.9, 0.95, 1.0) * step(0.9965, fract(vPhase * 31.7));
+        gl_FragColor = vec4(c, 1.0);
       }
     `,
   });

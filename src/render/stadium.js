@@ -293,10 +293,19 @@ export function buildStadium(scene, renderer) {
   // ------------------------------------------------------- stadium bowl
   // Steep raked tiers + instanced crowd + cantilevered roof. The old arena was
   // three shallow boxes, so the camera had nothing to frame against.
+  // Crowd palette weighted toward ordinary dark clothing, with the club's neon
+  // colours as rare accents. An evenly bright palette reads as confetti rather
+  // than a crowd of people at night.
   const crowdPalette = [];
   const crowdColors = [
-    0x38e8b0, 0x7c6cff, 0xff5a7a, 0xffd166,
-    0x8be9ff, 0xf4f0ff, 0x2f7bff, 0x1e2a44,
+    0x1b2135, // dark jacket
+    0x252c42, // slate
+    0x35302c, // brown coat
+    0x2b3348, // navy
+    0x4a4450, // plum
+    0x38e8b0, // club teal
+    0xffd166, // warm accent
+    0xd8dbe6, // light top
   ];
   for (const c of crowdColors) crowdPalette.push(new THREE.Color(c));
 

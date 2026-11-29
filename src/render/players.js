@@ -54,22 +54,46 @@ export class PlayerModel {
     hips.add(torso);
     this.torso = torso;
 
+    // Torso: a lathed profile so the body tapers from broad shoulders to a
+    // narrow waist and flares slightly at the hips, like an athlete. A plain
+    // cylinder reads as a cardboard box at close camera range.
+    const bodyProfile = [
+      [0.155, 0.0],   // waist bottom
+      [0.175, 0.06],
+      [0.19, 0.16],
+      [0.215, 0.30],
+      [0.235, 0.42],  // chest
+      [0.245, 0.50],  // shoulders
+      [0.225, 0.545], // trapezius slope
+      [0.15, 0.575],
+      [0.11, 0.585],
+    ];
     const chest = new THREE.Mesh(
-      g('chest', () => new THREE.CylinderGeometry(0.245, 0.28, 0.5, 10, 1)),
+      g('chestLathe', () => {
+        const pts = bodyProfile.map(([r, y]) => new THREE.Vector2(r, y));
+        return new THREE.LatheGeometry(pts, 16);
+      }),
       matShirt,
     );
-    chest.position.y = 0.25;
     chest.castShadow = true;
+    chest.receiveShadow = true;
     torso.add(chest);
 
-    const shoulders = new THREE.Mesh(
-      g('shoulders', () => new THREE.SphereGeometry(0.255, 10, 8)),
-      matShirt,
-    );
-    shoulders.position.y = 0.5;
-    shoulders.scale.set(1, 0.55, 0.85);
-    shoulders.castShadow = true;
-    torso.add(shoulders);
+    // Slight front/back flattening so the chest is not a perfect cylinder.
+    chest.scale.set(1.06, 1, 0.82);
+
+    // Deltoid caps: small spheres at each shoulder joint make the silhouette
+    // read as a person rather than a tube with arms poking out.
+    for (const side of [-1, 1]) {
+      const delt = new THREE.Mesh(
+        g('deltoid', () => new THREE.SphereGeometry(0.093, 10, 8)),
+        matShirt,
+      );
+      delt.position.set(side * 0.205, 0.455, 0);
+      delt.scale.set(1.05, 1.15, 1.05);
+      delt.castShadow = true;
+      torso.add(delt);
+    }
 
     // kit pattern overlays
     if (!isGK) {
@@ -97,15 +121,47 @@ export class PlayerModel {
     torso.add(head);
     this.head = head;
 
-    const skull = new THREE.Mesh(g('skull', () => new THREE.SphereGeometry(0.15, 14, 12)), matSkin);
+    const skull = new THREE.Mesh(
+      g('skull', () => {
+        const geo = new THREE.SphereGeometry(0.145, 16, 14);
+        geo.scale(0.94, 1.06, 0.96);
+        return geo;
+      }),
+      matSkin,
+    );
     skull.castShadow = true;
     head.add(skull);
 
+    // eyes: two small dark discs. At gameplay distance they read as a face and
+    // stop the head looking like a mannequin.
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.4 });
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(
+        g('eye', () => new THREE.SphereGeometry(0.017, 6, 5)),
+        eyeMat,
+      );
+      eye.position.set(side * 0.048, 0.012, 0.132);
+      eye.scale.set(1, 1.15, 0.6);
+      head.add(eye);
+    }
+    const nose = new THREE.Mesh(
+      g('nose', () => new THREE.ConeGeometry(0.018, 0.042, 6)),
+      matSkin,
+    );
+    nose.position.set(0, -0.022, 0.138);
+    nose.rotation.x = Math.PI / 2;
+    head.add(nose);
+
     const hairMesh = new THREE.Mesh(
-      g('hair', () => new THREE.SphereGeometry(0.157, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6)),
+      g('hair', () => {
+        const geo = new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+        geo.scale(0.96, 1.02, 0.98);
+        return geo;
+      }),
       matHair,
     );
-    hairMesh.position.y = 0.012;
+    hairMesh.position.y = 0.008;
+    hairMesh.castShadow = true;
     head.add(hairMesh);
 
     // ---------------------------------------------------------------- arms
@@ -116,18 +172,20 @@ export class PlayerModel {
       torso.add(shoulder);
 
       const upper = new THREE.Mesh(
-        g('upperArm', () => new THREE.CapsuleGeometry(0.062, 0.19, 3, 6)),
+        g('upperArm', () => new THREE.CapsuleGeometry(0.055, 0.19, 3, 8)),
         matSkin,
       );
-      upper.position.y = -0.13;
+      upper.position.y = -0.14;
       upper.castShadow = true;
       shoulder.add(upper);
 
+      // shirt sleeve caps the shoulder
       const sleeve = new THREE.Mesh(
-        g('sleeve', () => new THREE.CylinderGeometry(0.082, 0.072, 0.12, 8)),
+        g('sleeve', () => new THREE.CylinderGeometry(0.09, 0.068, 0.15, 10)),
         matShirt,
       );
-      sleeve.position.y = -0.04;
+      sleeve.position.y = -0.055;
+      sleeve.castShadow = true;
       shoulder.add(sleeve);
 
       const elbow = new THREE.Group();
@@ -135,10 +193,10 @@ export class PlayerModel {
       shoulder.add(elbow);
 
       const fore = new THREE.Mesh(
-        g('foreArm', () => new THREE.CapsuleGeometry(0.052, 0.17, 3, 6)),
+        g('foreArm', () => new THREE.CapsuleGeometry(0.044, 0.18, 3, 8)),
         matSkin,
       );
-      fore.position.y = -0.11;
+      fore.position.y = -0.12;
       fore.castShadow = true;
       elbow.add(fore);
 
@@ -152,6 +210,16 @@ export class PlayerModel {
       this.arms.push({ side, shoulder, elbow, hand });
     }
 
+    // Pelvis / shorts: a tapered block that ties the legs to the torso.
+    const pelvis = new THREE.Mesh(
+      g('pelvis', () => new THREE.CylinderGeometry(0.19, 0.165, 0.26, 12, 1)),
+      matShorts,
+    );
+    pelvis.position.y = 0.83;
+    pelvis.scale.set(1.08, 1, 0.86);
+    pelvis.castShadow = true;
+    root.add(pelvis);
+
     // ---------------------------------------------------------------- legs
     this.legs = [];
     for (const side of [-1, 1]) {
@@ -159,11 +227,12 @@ export class PlayerModel {
       hip.position.set(side * 0.105, 0.9, 0);
       root.add(hip);
 
+      // upper thigh in shorts fabric, then bare lower thigh
       const thigh = new THREE.Mesh(
-        g('thigh', () => new THREE.CapsuleGeometry(0.082, 0.2, 3, 7)),
+        g('thigh', () => new THREE.CapsuleGeometry(0.098, 0.2, 4, 9)),
         matShorts,
       );
-      thigh.position.y = -0.14;
+      thigh.position.y = -0.13;
       thigh.castShadow = true;
       hip.add(thigh);
 
@@ -171,31 +240,62 @@ export class PlayerModel {
       knee.position.y = -0.3;
       hip.add(knee);
 
+      // calf: widest just below the knee, tapering to a narrow ankle
+      const CALF = [
+        [0.044, 0.0], [0.052, 0.06], [0.062, 0.13],
+        [0.072, 0.21], [0.068, 0.27], [0.058, 0.31],
+      ];
       const shin = new THREE.Mesh(
-        g('shin', () => new THREE.CapsuleGeometry(0.062, 0.22, 3, 7)),
+        g('shin', () => new THREE.LatheGeometry(CALF.map(([r, y]) => new THREE.Vector2(r, y)), 12)),
         matSkin,
       );
-      shin.position.y = -0.15;
+      shin.position.y = -0.31;
       shin.castShadow = true;
       knee.add(shin);
 
+      // sock: the same calf silhouette inflated slightly, so it wraps the leg
+      // rather than intersecting it
       const sock = new THREE.Mesh(
-        g('sock', () => new THREE.CylinderGeometry(0.066, 0.06, 0.14, 8)),
+        g('sock', () => {
+          const pts = [
+            [0.047, 0.0], [0.058, 0.07], [0.067, 0.14], [0.074, 0.19],
+          ].map(([r, y]) => new THREE.Vector2(r + 0.006, y));
+          return new THREE.LatheGeometry(pts, 12);
+        }),
         matSock,
       );
-      sock.position.y = -0.25;
+      sock.position.y = -0.31;
+      sock.castShadow = true;
       knee.add(sock);
 
       const ankle = new THREE.Group();
       ankle.position.y = -0.33;
       knee.add(ankle);
 
-      const boot = new THREE.Mesh(
-        g('boot', () => new THREE.BoxGeometry(0.105, 0.06, 0.22)),
+      // boot: a rounded sole with a raised heel, angled toe box
+      const boot = new THREE.Group();
+      const sole = new THREE.Mesh(
+        g('bootSole', () => new THREE.BoxGeometry(0.098, 0.028, 0.235)),
         matBoot,
       );
-      boot.position.set(0, -0.02, 0.045);
-      boot.castShadow = true;
+      sole.position.set(0, -0.038, 0.05);
+      sole.castShadow = true;
+      boot.add(sole);
+
+      const upper = new THREE.Mesh(
+        g('bootUpper', () => {
+          const geo = new THREE.CapsuleGeometry(0.05, 0.09, 3, 8);
+          geo.rotateX(Math.PI / 2);
+          geo.scale(1, 0.72, 1);
+          return geo;
+        }),
+        matBoot,
+      );
+      upper.position.set(0, -0.012, 0.03);
+      upper.castShadow = true;
+      boot.add(upper);
+
+      boot.position.set(0, -0.01, 0.02);
       ankle.add(boot);
 
       this.legs.push({ side, hip, knee, ankle, thigh, shin });
@@ -249,45 +349,84 @@ export class PlayerModel {
   }
 
   /** Kit patterns: sash, stripes, hoops, pinstripes. */
+  /**
+   * Kit patterns drawn as thin shells that follow the torso profile.
+   *
+   * Earlier versions used boxes pushed into the chest, which worked on a
+   * cylinder but poked straight through the lathed body and read as a dark
+   * triangle floating on the shirt. Every pattern here is built from the same
+   * profile as the torso, inflated by a couple of millimetres, so it sits on
+   * the surface no matter how the body curves.
+   */
   _addKitPattern(torso, pattern, baseMat, altMat, accent) {
     if (!pattern || pattern === 'plain') return;
-    if (pattern === 'stripes') {
-      for (const z of [-0.13, 0.13]) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.5, 0.062), altMat);
-        band.position.set(0, 0.25, z);
-        torso.add(band);
+
+    // same profile as the chest lathe, so overlays can be inflated off it
+    const PROFILE = [
+      [0.155, 0.0], [0.175, 0.06], [0.19, 0.16], [0.215, 0.30],
+      [0.235, 0.42], [0.245, 0.50], [0.225, 0.545], [0.15, 0.575],
+    ];
+    const radiusAt = (y) => {
+      if (y <= PROFILE[0][1]) return PROFILE[0][0];
+      for (let i = 1; i < PROFILE.length; i++) {
+        const [r1, y1] = PROFILE[i];
+        const [r0, y0] = PROFILE[i - 1];
+        if (y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
       }
-      for (const x of [-0.16, 0.16]) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.055), altMat);
-        band.position.set(x, 0.25, 0);
-        torso.add(band);
+      return PROFILE[PROFILE.length - 1][0];
+    };
+    const sample = (y0, y1, pad = 0.006) => {
+      const steps = Math.max(2, Math.ceil((y1 - y0) / 0.05));
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const y = y0 + ((y1 - y0) * i) / steps;
+        pts.push(new THREE.Vector2(radiusAt(y) + pad, y));
+      }
+      return pts;
+    };
+
+    // a band wrapping the whole torso between two heights
+    const hoop = (y0, y1) => new THREE.Mesh(
+      new THREE.LatheGeometry(sample(y0, y1), 16),
+      altMat,
+    );
+    // a vertical stripe: a narrow wedge of the same shell
+    const wedge = (phiStart, phiLen) => new THREE.Mesh(
+      new THREE.LatheGeometry(sample(0.02, 0.56), 16, phiStart, phiLen),
+      altMat,
+    );
+
+    if (pattern === 'stripes') {
+      for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        torso.add(wedge(a - 0.16, 0.32));
       }
     } else if (pattern === 'hoops') {
-      for (const y of [0.08, 0.26, 0.44]) {
-        const hoop = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.252, 0.265, 0.062, 10, 1, true),
-          altMat,
-        );
-        hoop.position.y = y;
-        torso.add(hoop);
+      for (const [y0, y1] of [[0.05, 0.12], [0.21, 0.28], [0.37, 0.44]]) {
+        torso.add(hoop(y0, y1));
       }
     } else if (pattern === 'sash') {
-      const sash = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.56, 0.3), altMat);
-      sash.position.set(0, 0.25, 0);
-      sash.rotation.z = 0.72;
-      sash.rotation.x = 0.12;
+      // A single ring tilted across the chest is a continuous diagonal band;
+      // building it from stacked arcs leaves a visible staircase.
+      const sash = new THREE.Mesh(
+        new THREE.TorusGeometry(0.225, 0.042, 6, 24),
+        altMat,
+      );
+      sash.position.y = 0.27;
+      sash.rotation.set(Math.PI / 2 - 0.62, 0, 0.16);
+      sash.scale.set(1.06, 1.06, 0.82);
       torso.add(sash);
     } else if (pattern === 'pinstripes') {
-      for (const x of [-0.16, -0.055, 0.055, 0.16]) {
-        const pin = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.5, 0.055), altMat);
-        pin.position.set(x, 0.25, 0.18);
-        torso.add(pin);
+      for (let i = 0; i < 8; i++) {
+        torso.add(wedge((i / 8) * Math.PI * 2 - 0.035, 0.07));
       }
     }
-    // subtle accent trim on the shoulders
+
+    // accent trim across the shoulders
     for (const side of [-1, 1]) {
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.05), accent);
-      trim.position.set(side * 0.17, 0.47, 0);
+      const trim = new THREE.Mesh(
+        new THREE.LatheGeometry(sample(0.47, 0.5, 0.008), 8, side > 0 ? 0 : Math.PI, Math.PI),
+        accent,
+      );
       torso.add(trim);
     }
   }
