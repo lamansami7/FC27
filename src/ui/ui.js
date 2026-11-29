@@ -1,6 +1,14 @@
-import { CAMERA_MODES } from '../game/constants.js';
+import {
+  CAMERA_MODES,
+  DIFFICULTY,
+  GAME_MODES,
+  MATCH_LENGTHS,
+  QUALITY_PRESETS,
+} from '../game/constants.js';
+import { clubById } from '../game/teams.js';
+import { LabelLayer } from './labels.js';
+import { standings } from '../core/season.js';
 
-const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, html) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -8,99 +16,119 @@ const el = (tag, cls, html) => {
   return e;
 };
 
+/**
+ * All the chrome: broadcast scoreboard, telemetry, radar, touch controls,
+ * menus, pause, result, settings, help and the league table.
+ */
+const MODE_ICONS = {
+  league: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 5H5v2a3 3 0 003 3"/><path d="M16 5h3v2a3 3 0 01-3 3"/><path d="M12 13v4"/><path d="M9 20h6"/><path d="M10 17h4l.5 3h-5z"/></svg>',
+  friendly: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4l3.6 2.6-1.4 4.2H9.8L8.4 10z"/><path d="M12 3.5v3.9"/><path d="M20.2 9.4l-3.4 2.1"/><path d="M17.4 19.3l-1.6-3.9"/><path d="M6.6 19.3l1.6-3.9"/><path d="M3.8 9.4l3.4 2.1"/></svg>',
+  practice: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>',
+};
+
 export class UI {
   constructor(root) {
     this.root = root;
+    this.labels = new LabelLayer(root);
     this.toastWrap = el('div', 'toast-wrap');
-    this.build();
     this.feedItems = [];
-    this.announceTimer = 0;
+    this.build();
   }
 
   build() {
     const r = this.root;
 
-    // ---------- scoreboard ----------
+    // ---------------------------------------------------------- scoreboard
     this.scoreboard = el('div');
     this.scoreboard.id = 'scoreboard';
     this.scoreboard.className = 'clickable hidden';
     this.scoreboard.innerHTML = `
-      <div class="sb-team home"><span class="sb-dot"></span><span data-k="homeName">NGT</span></div>
-      <div class="sb-mid">
-        <div class="sb-score"><span data-k="homeScore">0</span><span class="dash">–</span><span data-k="awayScore">0</span></div>
-        <div class="sb-clock"><b data-k="clock">0:00</b></div>
+      <div class="sb-team home">
+        <span class="sb-crest" data-k="homeCrest"></span>
+        <span class="sb-name" data-k="homeName">NGT</span>
       </div>
-      <div class="sb-team away"><span data-k="awayName">VIO</span><span class="sb-dot"></span></div>
-    `;
+      <div class="sb-mid">
+        <div class="sb-score">
+          <span data-k="homeScore">0</span>
+          <span class="dash">–</span>
+          <span data-k="awayScore">0</span>
+        </div>
+        <div class="sb-clock">
+          <b data-k="clock">0:00</b>
+          <i data-k="half">1st</i>
+        </div>
+      </div>
+      <div class="sb-team away">
+        <span class="sb-name" data-k="awayName">VIO</span>
+        <span class="sb-crest" data-k="awayCrest"></span>
+      </div>`;
     r.appendChild(this.scoreboard);
 
-    // ---------- telemetry ----------
+    // ----------------------------------------------------------- telemetry
     this.telemetry = el('div');
     this.telemetry.id = 'telemetry';
     this.telemetry.className = 'hidden';
     this.telemetry.innerHTML = `
       <div class="tel-card">
         <div class="tel-title">Stamina</div>
-        <div class="tel-row"><span>Sprint</span><b data-k="stamPct">100%</b></div>
+        <div class="tel-row"><span data-k="stamLabel">Fresh</span><b data-k="stamPct">100%</b></div>
         <div class="tel-bar fatigue"><i data-k="stamBar" style="width:100%"></i></div>
       </div>
       <div class="tel-card">
-        <div class="tel-title">Match Data</div>
+        <div class="tel-title">Match</div>
         <div class="tel-row"><span>Possession</span><b data-k="possPct">50%</b></div>
         <div class="tel-bar"><i data-k="possBar" style="width:50%"></i></div>
-        <div class="tel-row" style="margin-top:10px"><span>Shots</span><b data-k="shots">0 – 0</b></div>
-        <div class="tel-row" style="margin-top:6px"><span>On target</span><b data-k="onTarget">0 – 0</b></div>
-      </div>
-      <div class="tel-card">
-        <div class="tel-title">Active</div>
-        <div class="tel-mini">
-          <span class="chip" data-k="chipSprint">Sprint</span>
-          <span class="chip" data-k="chipBall">Ball</span>
-          <span class="chip" data-k="chipPress">Press</span>
-        </div>
-      </div>
-    `;
+        <div class="tel-row" style="margin-top:9px"><span>Shots</span><b data-k="shots">0 – 0</b></div>
+        <div class="tel-row" style="margin-top:5px"><span>On target</span><b data-k="onTarget">0 – 0</b></div>
+      </div>`;
     r.appendChild(this.telemetry);
 
-    // ---------- radar ----------
+    // --------------------------------------------------------------- radar
     this.radarWrap = el('div');
     this.radarWrap.id = 'radar-wrap';
     this.radarWrap.className = 'hidden';
     this.radar = el('canvas');
     this.radar.id = 'radar';
-    this.radar.width = 296;
+    this.radar.width = 300;
     this.radar.height = 200;
     this.radarWrap.appendChild(this.radar);
     r.appendChild(this.radarWrap);
 
-    // ---------- util buttons ----------
+    // --------------------------------------------------------------- tools
     this.util = el('div');
     this.util.id = 'util';
     this.util.className = 'hidden';
-    this.btnCam = el('button', 'icon-btn clickable', '⌖');
-    this.btnCam.title = 'Camera (C)';
-    this.btnAudio = el('button', 'icon-btn clickable', '◊');
-    this.btnAudio.title = 'Sound (M)';
-    this.btnPause = el('button', 'icon-btn clickable', '❚❚');
-    this.btnPause.title = 'Pause (Esc)';
-    this.btnFullscreen = el('button', 'icon-btn clickable', '⤢');
-    this.btnFullscreen.title = 'Fullscreen (F)';
-    this.util.append(this.btnCam, this.btnAudio, this.btnPause, this.btnFullscreen);
+    const mk = (label, title) => {
+      const b = el('button', 'icon-btn clickable', label);
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      return b;
+    };
+    const ico = (paths, vb = '0 0 24 24') =>
+      `<svg viewBox="${vb}" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+    this.btnCam = mk(ico('<rect x="2" y="6.5" width="13" height="11" rx="2.5"/><path d="M15 10.5l5-3v9l-5-3z"/>'), 'Camera (C)');
+    this.btnAudio = mk(ico('<path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M16 8.5a5 5 0 010 7"/><path d="M18.6 6a8.5 8.5 0 010 12"/>'), 'Sound (M)');
+    this.btnHelp = mk('?', 'Controls (H)');
+    this.btnPause = mk(ico('<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>'), 'Pause (Esc)');
+    this.btnFullscreen = mk(ico('<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>'), 'Fullscreen (F)');
+    this.util.append(this.btnCam, this.btnAudio, this.btnHelp, this.btnPause, this.btnFullscreen);
     r.appendChild(this.util);
 
-    // ---------- power meter ----------
+    // --------------------------------------------------------- power meter
     this.power = el('div');
     this.power.id = 'power';
-    this.power.innerHTML = `<div class="track"><div class="fill"></div></div><div class="cap">Power</div>`;
+    this.power.innerHTML = `<div class="track"><div class="fill"></div></div><div class="cap">Shot Power</div>`;
     r.appendChild(this.power);
 
-    // ---------- feed ----------
+    // ---------------------------------------------------------------- feed
     this.feed = el('div');
     this.feed.id = 'feed';
     this.feed.className = 'hidden';
     r.appendChild(this.feed);
 
-    // ---------- announce ----------
+    // ------------------------------------------------------ announcements
     this.announceEl = el('div');
     this.announceEl.id = 'announce';
     r.appendChild(this.announceEl);
@@ -109,69 +137,73 @@ export class UI {
     this.flash.id = 'flash';
     r.appendChild(this.flash);
 
-    // ---------- hint ----------
+    // --------------------------------------------------------- touch layer
     this.hint = el('div');
     this.hint.id = 'hintbar';
-    this.hint.textContent = 'WASD move · SHIFT sprint · SPACE pass · J / CLICK shoot · K tackle · C camera';
+    this.hint.innerHTML =
+      '<span class="kbd">WASD</span> move · <span class="kbd">SHIFT</span> sprint · ' +
+      '<span class="kbd">SPACE</span> pass · <span class="kbd">J</span> shoot · ' +
+      '<span class="kbd">K</span> tackle · <span class="kbd">Q</span> switch · <span class="kbd">C</span> camera · <span class="kbd">H</span> help';
     r.appendChild(this.hint);
 
-    // ---------- touch ----------
     this.touch = el('div');
     this.touch.id = 'touch';
-    if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) {
-      this.touch.classList.add('on');
-    }
     this.touch.innerHTML = `
       <div id="stick"><i></i></div>
-      <button class="tbtn pass clickable">Pass</button>
-      <button class="tbtn shoot clickable">Shoot</button>
-      <button class="tbtn sprint clickable">Sprint</button>
-    `;
+      <button class="tbtn switch clickable" aria-label="Switch player">⇄</button>
+      <button class="tbtn pass clickable" aria-label="Pass">Pass</button>
+      <button class="tbtn shoot clickable" aria-label="Shoot">Shoot</button>
+      <button class="tbtn sprint clickable" aria-label="Sprint">Sprint</button>`;
     r.appendChild(this.touch);
     this.stickEl = this.touch.querySelector('#stick');
     this.stickKnob = this.touch.querySelector('#stick i');
     this.touchPass = this.touch.querySelector('.pass');
     this.touchShoot = this.touch.querySelector('.shoot');
     this.touchSprint = this.touch.querySelector('.sprint');
+    this.touchSwitch = this.touch.querySelector('.switch');
 
     r.appendChild(this.toastWrap);
 
-    // ---------- screens ----------
+    // -------------------------------------------------------------- screens
     this.menu = el('div', 'screen');
     this.menu.id = 'menu';
     this.pause = el('div', 'screen hidden');
     this.pause.id = 'pause';
     this.result = el('div', 'screen hidden');
     this.result.id = 'result';
-    r.append(this.menu, this.pause, this.result);
+    this.modal = el('div', 'screen hidden');
+    this.modal.id = 'modal';
+    r.append(this.menu, this.pause, this.result, this.modal);
 
-    // elements for updates
     this.q = (k) => this.scoreboard.querySelector(`[data-k="${k}"]`);
     this.t = (k) => this.telemetry.querySelector(`[data-k="${k}"]`);
   }
 
-  // ------------------------------------------------------------ match hud
+  setTouchVisible(on) {
+    this.touch.classList.toggle('on', on);
+  }
+
+  // ------------------------------------------------------------- match hud
   showHud(on) {
     for (const e of [this.scoreboard, this.telemetry, this.radarWrap, this.util, this.feed]) {
       e.classList.toggle('hidden', !on);
     }
     this.hint.classList.toggle('hide', !on);
+    if (!on) this.labels.setEnabled(false);
   }
 
-  bindMatch(match, preview = false) {
+  bindMatch(match) {
     const home = match.homeClub;
     const away = match.awayClub;
     this.q('homeName').textContent = home.short;
     this.q('awayName').textContent = away.short;
     this.q('homeName').style.color = home.primary;
     this.q('awayName').style.color = away.primary;
-    const dots = this.scoreboard.querySelectorAll('.sb-dot');
-    dots[0].style.background = home.primary;
-    dots[0].style.color = home.primary;
-    dots[1].style.background = away.primary;
-    dots[1].style.color = away.primary;
+    this.q('homeCrest').style.background = `linear-gradient(140deg, ${home.primary} 0 55%, ${home.secondary} 55%)`;
+    this.q('awayCrest').style.background = `linear-gradient(140deg, ${away.primary} 0 55%, ${away.secondary} 55%)`;
     this.feed.innerHTML = '';
     this.feedItems = [];
+    this.labels.setEnabled(true);
     this.updateScore(match);
   }
 
@@ -181,7 +213,8 @@ export class UI {
     const remaining = Math.max(0, match.duration - match.clock);
     const m = Math.floor(remaining / 60);
     const s = Math.floor(remaining % 60);
-    this.q('clock').innerHTML = `${m}:${String(s).padStart(2, '0')}`;
+    this.q('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    this.q('half').textContent = match.half === 1 ? '1st' : '2nd';
     this.scoreboard.querySelector('.sb-clock').classList.toggle('urgent', remaining < 30);
   }
 
@@ -191,18 +224,27 @@ export class UI {
       const pct = Math.round(p.stamina * 100);
       this.t('stamPct').textContent = `${pct}%`;
       this.t('stamBar').style.width = `${pct}%`;
-      this.t('chipSprint').classList.toggle('on', p.sprinting);
+      const label = pct > 80 ? 'Fresh' : pct > 55 ? 'Good' : pct > 30 ? 'Tiring' : 'Gassed';
+      this.t('stamLabel').textContent = label;
+      this.t('stamBar').style.background =
+        pct > 55
+          ? 'linear-gradient(90deg, #38e8b0, #7c6cff)'
+          : pct > 30
+            ? 'linear-gradient(90deg, #ffd166, #ff8a5c)'
+            : 'linear-gradient(90deg, #ff8a5c, #ff5a7a)';
     }
     const total = match.possessionFrames.home + match.possessionFrames.away || 1;
     const poss = Math.round((match.possessionFrames[match.userTeam] / total) * 100);
     this.t('possPct').textContent = `${poss}%`;
     this.t('possBar').style.width = `${poss}%`;
-    this.t('chipBall').classList.toggle('on', match.possessor?.team === match.userTeam);
-    this.t('chipPress').classList.toggle('on', match.presser?.team === match.userTeam);
     const u = match.stats[match.userTeam];
     const o = match.stats[match.userTeam === 'home' ? 'away' : 'home'];
     this.t('shots').textContent = `${u.shots} – ${o.shots}`;
     this.t('onTarget').textContent = `${u.onTarget} – ${o.onTarget}`;
+  }
+
+  updateLabels(entries) {
+    this.labels.update(entries);
   }
 
   updatePower(v) {
@@ -216,56 +258,74 @@ export class UI {
   }
 
   setAudio(on) {
-    this.btnAudio.textContent = on ? '◊' : '◌';
-    this.btnAudio.style.opacity = on ? '1' : '0.5';
+    this.btnAudio.innerHTML = on
+      ? `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/>
+           <path d="M16 8.5a5 5 0 010 7"/><path d="M18.6 6a8.5 8.5 0 010 12"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/>
+           <path d="M16.5 9l5 6"/><path d="M21.5 9l-5 6"/></svg>`;
+    this.btnAudio.classList.toggle('off', !on);
   }
 
-  toast(msg) {
+  toast(msg, ms = 1600) {
     const t = el('div', 'toast', msg);
     this.toastWrap.appendChild(t);
     setTimeout(() => {
       t.style.transition = 'opacity .3s';
       t.style.opacity = '0';
       setTimeout(() => t.remove(), 320);
-    }, 1500);
+    }, ms);
   }
 
   feedItem(html, kind = '') {
     const item = el('div', `feed-item ${kind}`, html);
     this.feed.appendChild(item);
     this.feedItems.push(item);
-    if (this.feedItems.length > 4) {
-      const old = this.feedItems.shift();
-      old.remove();
-    }
+    while (this.feedItems.length > 4) this.feedItems.shift().remove();
     return item;
   }
 
-  announce(big, sub = '', kind = '') {
+  announce(big, sub = '', kind = '', ms = 2000) {
     this.announceEl.innerHTML = '';
     const card = el('div', 'announce-card');
-    const b = el('div', `announce-big ${kind}`, big);
-    card.appendChild(b);
+    card.appendChild(el('div', `announce-big ${kind}`, big));
     if (sub) card.appendChild(el('div', 'announce-sub', sub));
     card.appendChild(el('div', 'announce-rule'));
     this.announceEl.appendChild(card);
     clearTimeout(this._annTimer);
     this._annTimer = setTimeout(() => {
       card.classList.add('fade');
-      setTimeout(() => {
-        if (card.parentNode) card.remove();
-      }, 520);
-    }, 1900);
+      setTimeout(() => card.remove(), 520);
+    }, ms);
   }
 
-  goalFlash(team, isUser, clubs) {
+  /** Small persistent context banner under the scoreboard (e.g. "Matchday 3"). */
+  banner(text) {
+    if (!this._banner) {
+      this._banner = el('div', 'context-banner');
+      this.root.appendChild(this._banner);
+    }
+    if (!text) {
+      this._banner.style.display = 'none';
+      return;
+    }
+    this._banner.textContent = text;
+    this._banner.style.display = '';
+  }
+
+  clearAnnounce() {
+    this.announceEl.innerHTML = '';
+  }
+
+  goalFlash(team) {
     this.flash.className = `on ${team}`;
     setTimeout(() => {
       this.flash.className = '';
-    }, 120);
+    }, 140);
   }
 
-  // ------------------------------------------------------------ radar
+  // ---------------------------------------------------------------- radar
   drawRadar(match, ctx) {
     const w = this.radar.width;
     const h = this.radar.height;
@@ -274,55 +334,57 @@ export class UI {
     const px = (x) => pad + ((x + 52.5) / 105) * (w - pad * 2);
     const pz = (z) => pad + ((z + 34) / 68) * (h - pad * 2);
 
-    // pitch
-    ctx.fillStyle = 'rgba(18, 70, 46, 0.75)';
+    ctx.fillStyle = 'rgba(14, 58, 40, 0.85)';
     ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
-    ctx.strokeStyle = 'rgba(160, 220, 200, 0.35)';
+    ctx.strokeStyle = 'rgba(150, 220, 195, 0.3)';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+
+    // halfway + centre circle
     ctx.beginPath();
     ctx.moveTo(w / 2, pad);
     ctx.lineTo(w / 2, h - pad);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(w / 2, h / 2, ((9.15 / 105) * (w - pad * 2)), 0, Math.PI * 2);
+    ctx.arc(w / 2, h / 2, (9.15 / 105) * (w - pad * 2), 0, Math.PI * 2);
     ctx.stroke();
 
-    // goals
-    ctx.fillStyle = 'rgba(200, 255, 255, 0.5)';
-    ctx.fillRect(pad - 2, pz(-3.66), 3, pz(3.66) - pz(-3.66));
-    ctx.fillRect(w - pad - 1, pz(-3.66), 3, pz(3.66) - pz(-3.66));
+    // boxes
+    const boxD = (16.5 / 105) * (w - pad * 2);
+    const boxW = (40.32 / 68) * (h - pad * 2);
+    ctx.strokeRect(pad, h / 2 - boxW / 2, boxD, boxW);
+    ctx.strokeRect(w - pad - boxD, h / 2 - boxW / 2, boxD, boxW);
 
     // players
     for (const p of match.players) {
-      const isUser = p.team === match.userTeam;
       const club = p.team === 'home' ? match.homeClub : match.awayClub;
+      const isCtrl = p === match.controlled;
       ctx.beginPath();
-      ctx.arc(px(p.x), pz(p.z), p === match.controlled ? 4.6 : p.isKeeper ? 3.4 : 3.0, 0, Math.PI * 2);
-      ctx.fillStyle = p === match.controlled ? '#ffffff' : club.primary;
+      ctx.arc(px(p.x), pz(p.z), isCtrl ? 4.8 : p.isKeeper ? 3.2 : 2.9, 0, Math.PI * 2);
+      ctx.fillStyle = isCtrl ? '#ffffff' : club.primary;
       ctx.fill();
-      if (p === match.controlled) {
+      if (isCtrl) {
         ctx.strokeStyle = '#38e8b0';
         ctx.lineWidth = 2;
         ctx.stroke();
-      } else if (isUser) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
       }
     }
-    // ball
+
+    // ball with a glow
     const b = match.ball;
     ctx.beginPath();
     ctx.arc(px(b.x), pz(b.z), 2.6, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = '#ffffff';
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = 9;
     ctx.fill();
     ctx.shadowBlur = 0;
   }
 
-  // ------------------------------------------------------------ screens
+  // -------------------------------------------------------------- screens
+  /**
+   * Main menu: mode select, club, difficulty, length, season summary.
+   */
   showMenu(config, handlers) {
     this.menu.classList.remove('hidden');
     this.menu.innerHTML = '';
@@ -331,143 +393,229 @@ export class UI {
     // header
     const brand = el('div', 'brand');
     brand.innerHTML = `
-      <div class="brand-mark">⚽</div>
+      <div class="brand-mark"><svg viewBox="0 0 24 24" width="26" height="26" fill="none"
+        stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"/><path d="M12 6.6l3.9 2.8-1.5 4.6H9.6L8.1 9.4z"/>
+        <path d="M12 3v3.6"/><path d="M20.6 9.2l-4.7 2.6"/><path d="M17.7 20.3l-2-4.9"/>
+        <path d="M6.3 20.3l2-4.9"/><path d="M3.4 9.2l4.7 2.6"/></svg></div>
       <div>
         <h1>FC<span>27</span> Night League</h1>
         <p>7-a-side · neon arena · instant football</p>
-      </div>
-    `;
+      </div>`;
     wrap.appendChild(brand);
 
     const grid = el('div', 'menu-grid');
-
-    // left: setup
     const left = el('div', 'card');
-    left.innerHTML = `<h3>Match Setup</h3><p class="sub">Pick your club, the challenge, and the length.</p>`;
+    const right = el('div', 'col');
 
+    const state = {
+      mode: config.mode || 'friendly',
+      club: config.club,
+      difficulty: config.difficulty,
+      length: config.length,
+    };
+
+    // ---- mode select ----
+    left.appendChild(el('h3', null, 'Game Mode'));
+    const modeWrap = el('div', 'options three');
+    Object.values(GAME_MODES).forEach((m) => {
+      const b = el(
+        'button',
+        `opt clickable${m.id === state.mode ? ' selected' : ''}`,
+        `<span class="opt-ico">${MODE_ICONS[m.id] || ''}</span><span>${m.label}<small>${m.blurb}</small></span>`,
+      );
+      b.onclick = () => {
+        state.mode = m.id;
+        modeWrap.querySelectorAll('.opt').forEach((x) => x.classList.remove('selected'));
+        b.classList.add('selected');
+        renderSeasonPanel();
+      };
+      modeWrap.appendChild(b);
+    });
+    left.appendChild(modeWrap);
+
+    // ---- club select ----
     left.appendChild(el('div', 'field-label', 'Your Club'));
     const clubRow = el('div', 'club-row');
-    const clubs = config.clubs;
-    const selected = { club: config.club, difficulty: config.difficulty, length: config.length, camera: config.camera };
-    clubs.forEach((c) => {
-      const b = el('button', 'club clickable');
+    const preview = el('div', 'kit-preview');
+
+    const updatePreview = () => {
+      const c = clubById(state.club);
+      preview.innerHTML = `
+        <div class="shirt" style="background:linear-gradient(150deg, ${c.primary} 0 58%, ${c.secondary} 58% 100%)"></div>
+        <div class="kit-info">
+          <b>${c.name}</b>
+          <span>${c.motto}</span>
+        </div>
+        <div class="num">27</div>`;
+    };
+
+    config.clubs.forEach((c) => {
+      const b = el('button', `club clickable${c.id === state.club ? ' selected' : ''}`);
       b.innerHTML = `<div class="kit" style="background:linear-gradient(150deg, ${c.primary} 0 60%, ${c.secondary} 60% 100%)"></div><span>${c.short}</span>`;
       b.title = `${c.name} — ${c.motto}`;
       b.onclick = () => {
-        selected.club = c.id;
+        state.club = c.id;
         clubRow.querySelectorAll('.club').forEach((x) => x.classList.remove('selected'));
         b.classList.add('selected');
         updatePreview();
       };
-      if (c.id === selected.club) b.classList.add('selected');
       clubRow.appendChild(b);
     });
     left.appendChild(clubRow);
-
-    const preview = el('div', 'kit-preview');
     left.appendChild(preview);
-    const updatePreview = () => {
-      const c = clubs.find((x) => x.id === selected.club);
-      preview.innerHTML = `<div class="shirt" style="background:linear-gradient(150deg, ${c.primary} 0 58%, ${c.secondary} 58% 100%)"></div><div class="num">27</div>`;
-    };
     updatePreview();
 
+    // ---- difficulty ----
     left.appendChild(el('div', 'field-label', 'Difficulty'));
     const diffWrap = el('div', 'options three');
-    config.difficulties.forEach((d) => {
-      const b = el('button', 'opt clickable', `${d.label}<small>${d.blurb}</small>`);
+    Object.values(DIFFICULTY).forEach((d) => {
+      const b = el(
+        'button',
+        `opt clickable${d.id === state.difficulty ? ' selected' : ''}`,
+        `${d.label}<small>${d.blurb}</small>`,
+      );
       b.onclick = () => {
-        selected.difficulty = d.id;
+        state.difficulty = d.id;
         diffWrap.querySelectorAll('.opt').forEach((x) => x.classList.remove('selected'));
         b.classList.add('selected');
       };
-      if (d.id === selected.difficulty) b.classList.add('selected');
       diffWrap.appendChild(b);
     });
     left.appendChild(diffWrap);
 
+    // ---- length ----
     left.appendChild(el('div', 'field-label', 'Match Length'));
     const lenWrap = el('div', 'options two');
-    config.lengths.forEach((d) => {
-      const b = el('button', 'opt clickable', `${d.label}<small>${d.blurb}</small>`);
+    Object.values(MATCH_LENGTHS).forEach((d) => {
+      const b = el(
+        'button',
+        `opt clickable${d.id === state.length ? ' selected' : ''}`,
+        `${d.label}<small>${d.blurb}</small>`,
+      );
       b.onclick = () => {
-        selected.length = d.id;
+        state.length = d.id;
         lenWrap.querySelectorAll('.opt').forEach((x) => x.classList.remove('selected'));
         b.classList.add('selected');
       };
-      if (d.id === selected.length) b.classList.add('selected');
       lenWrap.appendChild(b);
     });
     left.appendChild(lenWrap);
 
+    // ---- start ----
     const startRow = el('div', 'start-row');
-    startRow.style.marginTop = '18px';
     const startBtn = el('button', 'btn primary clickable', 'Kick Off ▸');
-    startBtn.onclick = () => handlers.start({ ...selected });
-    startRow.appendChild(startBtn);
+    startBtn.onclick = () => handlers.start({ ...state });
+    const settingsBtn = el('button', 'btn clickable small', '⚙ Settings');
+    settingsBtn.onclick = () => handlers.settings();
+    startRow.append(startBtn, settingsBtn);
     left.appendChild(startRow);
 
-    grid.appendChild(left);
-
-    // right: controls + leaderboard
-    const right = el('div');
-    right.style.display = 'grid';
-    right.style.gap = '18px';
-
+    // ------------------------------------------------------ right column
+    // controls card
     const tips = el('div', 'card');
     tips.innerHTML = `
-      <h3>Controls</h3><p class="sub">Keyboard, mouse or touch — it all works.</p>
+      <h3>Controls</h3><p class="sub">Keyboard, mouse, gamepad or touch.</p>
       <div class="tips">
-        <div><span class="kbd">W A S D</span><span>Move — your player auto-selects the closest to the ball.</span></div>
-        <div><span class="kbd">SHIFT</span><span>Sprint. Watch the stamina bar.</span></div>
-        <div><span class="kbd">SPACE</span><span>Pass to the teammate in your run direction.</span></div>
-        <div><span class="kbd">J / CLICK</span><span>Shoot — hold for power, aim with the stick.</span></div>
-        <div><span class="kbd">K</span><span>Tackle / press when you don't have the ball.</span></div>
-        <div><span class="kbd">C</span><span>Change camera. <span class="kbd">M</span> mutes.</span></div>
-      </div>
-    `;
+        <div><span class="kbd">W A S D</span><span>Move — controls are camera-relative.</span></div>
+        <div><span class="kbd">SHIFT</span><span>Sprint (costs stamina).</span></div>
+        <div><span class="kbd">SPACE</span><span>Pass — aim with the stick.</span></div>
+        <div><span class="kbd">J / CLICK</span><span>Shoot — hold for power, stick picks the corner.</span></div>
+        <div><span class="kbd">K</span><span>Tackle / press.</span></div>
+        <div><span class="kbd">Q</span><span>Switch player. <span class="kbd">C</span> camera. <span class="kbd">H</span> help.</span></div>
+      </div>`;
     right.appendChild(tips);
 
-    const lb = el('div', 'panel');
-    lb.style.padding = '18px';
-    lb.innerHTML = `<h3 style="margin:0 0 4px;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim)">Leaderboard</h3><p class="sub" style="font-size:11px;color:var(--faint);margin:0 0 12px">${handlers.leaderboardTag || 'Local records'}</p>`;
-    const board = el('div', 'board');
-    handlers.leaderboard.forEach((row, i) => {
-      const r = el('div', `board-row ${row.me ? 'me' : ''}`);
-      r.innerHTML = `<span class="pos">${i + 1}</span><span class="nm">${row.name}</span><span class="pts">${row.pts}</span>`;
-      board.appendChild(r);
-    });
-    if (!handlers.leaderboard.length) {
-      board.appendChild(
-        el('div', 'board-empty', 'No results yet. Win a match to put your name up in lights.'),
-      );
-    }
-    lb.appendChild(board);
-    right.appendChild(lb);
+    // season panel (league mode) / leaderboard (otherwise)
+    const panel = el('div', 'panel season-panel');
+    right.appendChild(panel);
 
-    grid.appendChild(right);
+    const renderSeasonPanel = () => {
+      panel.innerHTML = '';
+      panel.appendChild(el('h3', null, state.mode === 'league' ? 'Your Season' : 'Leaderboard'));
+      if (state.mode === 'league') {
+        const season = handlers.season;
+        if (!season) {
+          panel.appendChild(
+            el('p', 'board-empty', 'No season in progress. Kick off to start a 10-match league campaign.'),
+          );
+          return;
+        }
+        const pos = standings(season).findIndex((t) => t.club === season.clubId) + 1;
+        const fx = handlers.nextFixture;
+        panel.appendChild(
+          el(
+            'div',
+            'season-brief',
+            `<b>Matchday ${season.round + 1}</b> · you are <b>${pos}${ordinal(pos)}</b> in the league`,
+          ),
+        );
+        if (fx) {
+          const h = clubById(fx.home);
+          const a = clubById(fx.away);
+          panel.appendChild(
+            el(
+              'div',
+              'fixture',
+              `<span style="color:${h.primary}">${h.short}</span> v <span style="color:${a.primary}">${a.short}</span>`,
+            ),
+          );
+        }
+        const table = el('div', 'board mini');
+        standings(season).forEach((row, i) => {
+          const c = clubById(row.club);
+          const me = row.club === season.clubId;
+          const r = el('div', `board-row${me ? ' me' : ''}`);
+          r.innerHTML = `<span class="pos">${i + 1}</span>
+            <span class="nm"><i class="dot" style="background:${c.primary}"></i>${c.short}</span>
+            <span class="pts">${row.pts}</span>`;
+          table.appendChild(r);
+        });
+        panel.appendChild(table);
+        const reset = el('button', 'btn ghost small clickable', 'Abandon season');
+        reset.style.marginTop = '10px';
+        reset.onclick = () => handlers.abandonSeason();
+        panel.appendChild(reset);
+      } else {
+        const board = el('div', 'board');
+        handlers.leaderboard.forEach((row, i) => {
+          const r = el('div', `board-row${row.me ? ' me' : ''}`);
+          r.innerHTML = `<span class="pos">${i + 1}</span><span class="nm">${row.name}</span><span class="pts">${row.pts}</span>`;
+          board.appendChild(r);
+        });
+        if (!handlers.leaderboard.length) {
+          board.appendChild(
+            el('div', 'board-empty', 'No results yet. Win a match to put your name up in lights.'),
+          );
+        }
+        panel.appendChild(board);
+      }
+    };
+    renderSeasonPanel();
+
+    grid.append(left, right);
     wrap.appendChild(grid);
     this.menu.appendChild(wrap);
-    return { updatePreview };
   }
 
-  showPause(match, handlers) {
+  showPause(match, handlers, opts = {}) {
     this.pause.classList.remove('hidden');
     this.pause.innerHTML = '';
     const card = el('div', 'panel overlay-card');
     card.innerHTML = `
       <div class="kicker">Match Paused</div>
-      <div class="big" style="margin-top:10px">${match.score.home} – ${match.score.away}</div>
-      <p>${match.homeClub.name} vs ${match.awayClub.name}</p>
-    `;
+      <div class="big" style="margin-top:12px">${match.score.home} – ${match.score.away}</div>
+      <p>${match.homeClub.name} vs ${match.awayClub.name} · ${opts.context || ''}</p>`;
     const actions = el('div', 'overlay-actions');
     const resume = el('button', 'btn primary clickable', 'Resume ▸');
     resume.onclick = handlers.resume;
+    const settings = el('button', 'btn clickable', '⚙ Settings');
+    settings.onclick = handlers.settings;
     const restart = el('button', 'btn clickable', 'Restart');
     restart.onclick = handlers.restart;
-    const quit = el('button', 'btn ghost clickable', 'Quit to Menu');
+    const quit = el('button', 'btn ghost clickable', 'Quit');
     quit.onclick = handlers.quit;
-    actions.append(resume, restart, quit);
+    actions.append(resume, settings, restart, quit);
     card.appendChild(actions);
     this.pause.appendChild(card);
   }
@@ -484,34 +632,34 @@ export class UI {
     card.innerHTML = `
       <div class="kicker">${res.userClub.name}</div>
       <div class="big ${res.outcome}">${label}</div>
-      <div style="font-family:var(--mono);font-size:30px;letter-spacing:.1em;margin:6px 0 2px">
-        ${res.home} <span style="color:var(--faint)">–</span> ${res.away}
+      <div class="score-line">
+        <span>${res.home}</span><i>–</i><span>${res.away}</span>
       </div>
-      <p>${res.userClub.name} vs ${res.oppClub.name} · ${res.possession}% possession</p>
-    `;
+      <p>${res.userClub.name} vs ${res.oppClub.name} · ${res.possession}% possession</p>`;
+
     const stats = el('div', 'stats-grid');
     const items = [
       [res.stats.user.shots, 'Shots'],
       [res.stats.user.onTarget, 'On Target'],
       [res.stats.user.passesDone, 'Passes'],
       [res.stats.user.tackles, 'Tackles'],
-      [res.possession + '%', 'Possession'],
+      [`${res.possession}%`, 'Possession'],
       [res.points, 'Points'],
     ];
-    items.forEach(([v, l]) => {
-      const s = el('div', 'stat', `<b>${v}</b><span>${l}</span>`);
-      stats.appendChild(s);
-    });
+    items.forEach(([v, l]) => stats.appendChild(el('div', 'stat', `<b>${v}</b><span>${l}</span>`)));
     card.appendChild(stats);
 
+    if (res.leagueLine) {
+      card.appendChild(el('div', 'league-line', res.leagueLine));
+    }
+
     const actions = el('div', 'overlay-actions');
-    const again = el('button', 'btn primary clickable', 'Rematch ▸');
+    const again = el('button', 'btn primary clickable', res.nextLabel || 'Rematch ▸');
     again.onclick = handlers.rematch;
     const menu = el('button', 'btn clickable', 'Main Menu');
     menu.onclick = handlers.menu;
     actions.append(again, menu);
     card.appendChild(actions);
-
     this.result.appendChild(card);
   }
 
@@ -523,7 +671,130 @@ export class UI {
     this.menu.classList.add('hidden');
   }
 
-  showMenuAgain() {
-    this.menu.classList.remove('hidden');
+  // -------------------------------------------------------------- settings
+  showSettings(settings, handlers) {
+    this.modal.classList.remove('hidden');
+    this.modal.innerHTML = '';
+    const card = el('div', 'panel overlay-card wide');
+    card.innerHTML = `<div class="kicker">Settings</div>
+      <div class="big" style="font-size:26px;margin:10px 0 18px">Preferences</div>`;
+
+    const rows = el('div', 'settings-rows');
+
+    // name
+    const nameRow = el('div', 'setting-row');
+    nameRow.innerHTML = '<label>Player name</label>';
+    const nameInput = el('input', 'setting-input');
+    nameInput.type = 'text';
+    nameInput.maxLength = 18;
+    nameInput.value = settings.name || 'You';
+    nameInput.oninput = () => handlers.setName(nameInput.value);
+    nameRow.appendChild(nameInput);
+    rows.appendChild(nameRow);
+
+    // quality
+    rows.appendChild(
+      this._choiceRow('Graphics', QUALITY_PRESETS, settings.quality, (v) => handlers.setQuality(v)),
+    );
+
+    // camera
+    rows.appendChild(
+      this._choiceRow(
+        'Default camera',
+        CAMERA_MODES.reduce((a, c) => ({ ...a, [c.id]: c }), {}),
+        settings.camera,
+        (v) => handlers.setCamera(v),
+      ),
+    );
+
+    // audio
+    const audioRow = el('div', 'setting-row');
+    audioRow.innerHTML = '<label>Sound</label>';
+    const audioBtn = el('button', `btn small clickable${settings.audio ? ' primary' : ''}`, settings.audio ? 'On' : 'Off');
+    audioBtn.onclick = () => {
+      const on = handlers.toggleAudio();
+      audioBtn.textContent = on ? 'On' : 'Off';
+      audioBtn.classList.toggle('primary', on);
+    };
+    audioRow.appendChild(audioBtn);
+    rows.appendChild(audioRow);
+
+    // nameplates
+    const labelRow = el('div', 'setting-row');
+    labelRow.innerHTML = '<label>Player nameplates</label>';
+    const labelBtn = el('button', `btn small clickable${settings.labels !== false ? ' primary' : ''}`, settings.labels !== false ? 'On' : 'Off');
+    labelBtn.onclick = () => {
+      const on = handlers.toggleLabels();
+      labelBtn.textContent = on ? 'On' : 'Off';
+      labelBtn.classList.toggle('primary', on);
+    };
+    labelRow.appendChild(labelBtn);
+    rows.appendChild(labelRow);
+
+    card.appendChild(rows);
+
+    const actions = el('div', 'overlay-actions');
+    const close = el('button', 'btn primary clickable', 'Done');
+    close.onclick = () => handlers.close();
+    actions.appendChild(close);
+    card.appendChild(actions);
+    this.modal.appendChild(card);
   }
+
+  _choiceRow(label, options, current, onChange) {
+    const row = el('div', 'setting-row');
+    row.innerHTML = `<label>${label}</label>`;
+    const wrap = el('div', 'choice-chips');
+    Object.values(options).forEach((o) => {
+      const b = el('button', `chip-btn clickable${o.id === current ? ' on' : ''}`, o.label);
+      b.title = o.blurb || '';
+      b.onclick = () => {
+        wrap.querySelectorAll('.chip-btn').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+        onChange(o.id);
+      };
+      wrap.appendChild(b);
+    });
+    row.appendChild(wrap);
+    return row;
+  }
+
+  showHelp(handlers) {
+    this.modal.classList.remove('hidden');
+    this.modal.innerHTML = '';
+    const card = el('div', 'panel overlay-card wide');
+    card.innerHTML = `<div class="kicker">How to play</div>
+      <div class="big" style="font-size:26px;margin:10px 0 16px">Controls</div>
+      <div class="help-grid">
+        <div><span class="kbd">W A S D</span><p>Move. Controls follow the camera, so W is always "up the screen".</p></div>
+        <div><span class="kbd">SHIFT</span><p>Sprint. Drains stamina — watch the bar.</p></div>
+        <div><span class="kbd">SPACE</span><p>Pass. Point the stick at the teammate you want.</p></div>
+        <div><span class="kbd">J</span><p>Shoot. Hold to charge, push left/right to pick a corner.</p></div>
+        <div><span class="kbd">K</span><p>Tackle. You lunge toward the ball.</p></div>
+        <div><span class="kbd">Q</span><p>Switch to the player nearest the ball.</p></div>
+        <div><span class="kbd">C</span><p>Cycle camera: broadcast, tactical, dynamic, behind player.</p></div>
+        <div><span class="kbd">ESC</span><p>Pause. <span class="kbd">F</span> fullscreen, <span class="kbd">M</span> mute.</p></div>
+      </div>
+      <p class="sub" style="margin-top:6px">On touch devices a joystick and buttons appear automatically.</p>`;
+    const actions = el('div', 'overlay-actions');
+    const close = el('button', 'btn primary clickable', 'Got it');
+    close.onclick = () => handlers.close();
+    actions.appendChild(close);
+    card.appendChild(actions);
+    this.modal.appendChild(card);
+  }
+
+  hideModal() {
+    this.modal.classList.add('hidden');
+  }
+
+  get modalOpen() {
+    return !this.modal.classList.contains('hidden');
+  }
+}
+
+function ordinal(n) {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return s[(v - 20) % 10] || s[v] || s[0];
 }

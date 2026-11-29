@@ -1,7 +1,7 @@
 /**
- * FC27 · NIGHT LEAGUE — world constants.
+ * FC27 · NIGHT LEAGUE — world constants and gameplay tuning.
  * Coordinates: x = along the pitch length, z = across the width, y = up.
- * Home team defends -x and attacks +x. Away is mirrored.
+ * Home attacks +x. Away attacks -x.
  */
 
 export const PITCH = {
@@ -24,7 +24,7 @@ export const BALL = {
   radius: 0.14,
   gravity: -17.5,
   groundRestitution: 0.62,
-  wallRestitution: 0.66,
+  wallRestitution: 0.78,
   postRestitution: 0.72,
   rollDrag: 1.35, // per-second exponential damping on ground
   airDrag: 0.055,
@@ -43,10 +43,10 @@ export const PLAYER = {
   accel: 26,
   decel: 34,
   turnRate: 12,
-  staminaDrain: 0.115, // per second sprinting
-  staminaRegen: 0.085,
-  kickCooldown: 0.28,
-  controlCooldown: 0.22,
+  staminaDrain: 0.105, // per second sprinting
+  staminaRegen: 0.095,
+  kickCooldown: 0.26,
+  controlCooldown: 0.2,
   tackleRadius: 1.0,
   keeperReach: 3.6,
 };
@@ -54,45 +54,53 @@ export const PLAYER = {
 export const MATCH = {
   dt: 1 / 60,
   maxSubSteps: 5,
-  kickoffPause: 1.9,
-  celebrationTime: 3.6,
-  halftimePause: 4.2,
+  kickoffPause: 1.6,
+  celebrationTime: 3.2,
+  halftimePause: 3.6,
+  outOfPlayPause: 1.3,
   autoSwitchRadius: 26,
 };
 
+/**
+ * Difficulty presets. Every value is a *multiplier on the opponent's* ability,
+ * so the user's team is always authored at par and the AI is scaled around it.
+ */
 export const DIFFICULTY = {
   rookie: {
     id: 'rookie',
     label: 'Rookie',
     blurb: 'Relaxed pace, forgiving defending',
-    speed: 0.86,
-    reaction: 0.34,
-    accuracy: 0.5,
-    aggression: 0.55,
-    keeper: 0.62,
+    speed: 0.87,
+    reaction: 0.36,
+    accuracy: 0.48,
+    aggression: 0.5,
+    keeper: 0.6,
     aiShotRange: 24,
+    press: 0.75,
   },
   pro: {
     id: 'pro',
     label: 'Pro',
     blurb: 'Balanced, competitive football',
-    speed: 0.95,
-    reaction: 0.19,
+    speed: 0.96,
+    reaction: 0.2,
     accuracy: 0.72,
     aggression: 0.78,
     keeper: 0.8,
     aiShotRange: 29,
+    press: 1,
   },
   legendary: {
     id: 'legendary',
     label: 'Legendary',
     blurb: 'Ruthless pressing, clinical finishing',
-    speed: 1.045,
-    reaction: 0.09,
+    speed: 1.04,
+    reaction: 0.1,
     accuracy: 0.9,
     aggression: 0.95,
-    keeper: 0.93,
+    keeper: 0.92,
     aiShotRange: 34,
+    press: 1.25,
   },
 };
 
@@ -107,4 +115,33 @@ export const CAMERA_MODES = [
   { id: 'broadcast', label: 'Broadcast' },
   { id: 'tv', label: 'Tactical' },
   { id: 'closeup', label: 'Dynamic' },
+  { id: 'player', label: 'Behind Player' },
 ];
+
+export const QUALITY_PRESETS = {
+  auto: { id: 'auto', label: 'Auto', blurb: 'Adapts to your machine' },
+  high: { id: 'high', label: 'High', blurb: 'Bloom + shadows + full res' },
+  medium: { id: 'medium', label: 'Medium', blurb: 'No bloom, full res' },
+  low: { id: 'low', label: 'Low', blurb: 'Fastest — for older laptops' },
+};
+
+export const GAME_MODES = {
+  league: {
+    id: 'league',
+    label: 'League',
+    blurb: 'Play a season of fixtures',
+    icon: '🏆',
+  },
+  friendly: {
+    id: 'friendly',
+    label: 'Friendly',
+    blurb: 'One-off match',
+    icon: '⚽',
+  },
+  practice: {
+    id: 'practice',
+    label: 'Practice',
+    blurb: 'Open pitch, no pressure',
+    icon: '🎯',
+  },
+};

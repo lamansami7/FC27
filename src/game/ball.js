@@ -31,6 +31,10 @@ export class Ball {
     this.frozen = false;
     this.shotId = 0;
     this._gkDuel = null;
+    /** set when the ball strikes a post or bar: {kind, goal, at} */
+    this.frameHit = null;
+    /** seconds since the last kick — used to stop instant re-capture */
+    this.sinceKick = 99;
   }
 
   get speed() {
@@ -61,9 +65,11 @@ export class Ball {
     this.inNet = null;
     this.shotId++;
     this._gkDuel = null;
+    this.sinceKick = 0;
   }
 
   step(dt, emit = () => {}) {
+    this.sinceKick += dt;
     if (this.frozen) return;
 
     const wasAir = this.y > R + 0.02 || Math.abs(this.vy) > 0.05;
@@ -146,6 +152,7 @@ export class Ball {
           if (vn < 0) {
             this.vx -= 1.75 * vn * nx;
             this.vz -= 1.75 * vn * nz;
+            this.frameHit = { kind: 'post', goal: sx, at: this.rollDist };
             emit('post', { x: this.x, z: this.z, side: sx });
           }
         }
@@ -159,6 +166,7 @@ export class Ball {
           if (vn > 0) this.vy = -vn * BALL.postRestitution;
           else this.vy = Math.abs(vn) * BALL.postRestitution;
           this.y = gh + (this.y > gh ? 1 : -1) * (R + POST_R);
+          this.frameHit = { kind: 'crossbar', goal: sx, at: this.rollDist };
           emit('crossbar', { x: this.x, z: this.z, side: sx });
         }
       }

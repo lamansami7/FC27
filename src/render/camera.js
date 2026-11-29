@@ -2,122 +2,186 @@ import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
 import { clamp, lerp } from '../game/math.js';
 
+/**
+ * Camera presets.
+ *
+ * `height` and `back` are in pitch units. `zoom` scales the whole rig so the
+ * same preset works on a phone in portrait and a widescreen monitor.
+ */
 const PRESETS = {
   broadcast: {
-    height: 18,
-    back: 20,
-    lateral: 0.55,
-    lookAhead: 5,
+    height: 32,
+    back: 30,
+    lateral: 0.28,
+    lookAhead: 4,
     smoothing: 3.4,
-    fov: 42,
-    zoomMin: 30,
-    zoomMax: 58,
+    fov: 31,
+    // the camera sits *behind* the action looking along -z
+    mode: 'side',
   },
   tv: {
-    height: 27,
-    back: 17,
-    lateral: 0.1,
-    lookAhead: 2,
-    smoothing: 2.4,
-    fov: 46,
-    zoomMin: 55,
-    zoomMax: 95,
+    height: 46,
+    back: 34,
+    lateral: 0.06,
+    lookAhead: 1,
+    smoothing: 2.8,
+    fov: 30,
+    mode: 'side',
   },
   closeup: {
-    height: 8.5,
-    back: 16,
-    lateral: 0.25,
-    lookAhead: 7,
+    height: 17,
+    back: 4,
+    lateral: 0.2,
+    lookAhead: 6,
     smoothing: 4.2,
-    fov: 52,
-    zoomMin: 14,
-    zoomMax: 34,
+    fov: 44,
+    mode: 'side',
+  },
+  player: {
+    height: 5.2,
+    back: 11,
+    lateral: 0,
+    lookAhead: 9,
+    smoothing: 5.4,
+    fov: 55,
+    mode: 'behind',
   },
 };
 
-/** Cinematic match camera: follows the action, frames the whole pitch, shakes on goals. */
+const MODE_ORDER = ['broadcast', 'tv', 'closeup', 'player'];
+
+/**
+ * Match camera with four distinct rigs, cinematic intro, goal celebration
+ * swoop, trauma-based shake and a proper aspect-aware framing.
+ */
 export class MatchCamera {
   constructor(camera, scene) {
     this.camera = camera;
     this.mode = 'broadcast';
-    this.target = new THREE.Vector3();
-    this.cur = new THREE.Vector3(0, 26, 40);
-    this.look = new THREE.Vector3(0, 0, 0);
+    this.cur = new THREE.Vector3(0, 26, 42);
     this.curLook = new THREE.Vector3(0, 0, 0);
-    this.shake = 0;
     this.goalZoom = 0;
-    this.focus = null;
-    this.dollyTime = 0;
-    this.introT = 0;
-    this.introActive = true;
-    this._v = new THREE.Vector3();
-    this.orbit = 0;
-    this.orbitSpeed = 0;
+    /** trauma-based shake: squared in the shaker for a punchy falloff */
+    this.trauma = 0;
+    this.shakeTime = 0;
 
-    camera.position.copy(this.cur);
-    camera.lookAt(0, 0, 0);
+    this.introActive = true;
+    this.introT = 0;
+    this.introOrbit = -Math.PI * 0.8;
+
+    this.aspect = 16 / 9;
+    this._v = new THREE.Vector3();
+    this._shake = new THREE.Vector3();
+
+    this.camera.position.copy(this.cur);
+    this.camera.lookAt(0, 0, 0);
+  }
+
+  get preset() {
+    return PRESETS[this.mode] || PRESETS.broadcast;
   }
 
   setMode(mode) {
-    if (PRESETS[mode]) this.mode = mode;
+    if (PRESETS[mode]) {
+      this.mode = mode;
+      this.applyFov();
+    }
   }
 
   cycleMode() {
-    const keys = Object.keys(PRESETS);
-    this.mode = keys[(keys.indexOf(this.mode) + 1) % keys.length];
+    this.mode = MODE_ORDER[(MODE_ORDER.indexOf(this.mode) + 1) % MODE_ORDER.length];
+    this.applyFov();
     return this.mode;
   }
 
   startIntro() {
     this.introActive = true;
     this.introT = 0;
-    this.orbit = -Math.PI * 0.75;
+    this.introOrbit = -Math.PI * 0.85;
   }
 
-  addShake(amount = 1) {
-    this.shake = Math.min(2.4, this.shake + amount);
+  /** Add screen shake. `amount` is added to the trauma meter (0..1). */
+  addShake(amount = 0.4) {
+    this.trauma = Math.min(1, this.trauma + amount);
   }
 
   celebrate(seconds = 3) {
-    this.goalZoom = seconds;
+    this.goalZoom = Math.max(this.goalZoom, seconds);
+  }
+
+  /**
+   * Aim assist data: where the user is pushing the stick, in camera space.
+   * Returns unit-ish vector in world pitch coordinates.
+   */
+  screenToPitch(screenX, screenZ) {
+    const p = this.camera.position;
+    // ground-plane forward direction (away from camera)
+    let fx = -p.x;
+    let fz = -p.z;
+    const flen = Math.hypot(fx, fz);
+    if (flen < 1e-3) {
+      fx = 0;
+      fz = -1;
+    } else {
+      fx /= flen;
+      fz /= flen;
+    }
+    // right = forward rotated -90° about Y  ->  (fz, -fx) gives screen-right
+    const rx = fz;
+    const rz = -fx;
+
+    // stick up (screenZ < 0) drives "forward", stick right (screenX > 0) "right"
+    let x = fx * -screenZ + rx * screenX;
+    let z = fz * -screenZ + rz * screenX;
+
+    const m = Math.hypot(x, z);
+    if (m < 1e-5) return { x: 0, z: 0 };
+    return { x: x / Math.max(1, m), z: z / Math.max(1, m) };
+  }
+
+  /** The pitch-direction the camera is facing, used for aiming shots/passes. */
+  forward() {
+    const p = this.camera.position;
+    let fx = -p.x;
+    let fz = -p.z;
+    const len = Math.hypot(fx, fz) || 1;
+    return { x: fx / len, z: fz / len };
+  }
+
+  applyFov() {
+    const p = this.preset;
+    let fov = p.fov;
+    // portrait screens need a wider lens to keep the pitch framed
+    if (this.aspect < 1) fov = Math.min(80, fov * (1 + (1 - this.aspect) * 0.95));
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  applyAspect(aspect) {
+    this.aspect = aspect;
+    this.applyFov();
   }
 
   update(dt, match) {
-    const preset = PRESETS[this.mode];
+    const preset = this.preset;
     const ball = match.ball;
-
-    // camera target: blend between ball and the user's controlled player
     const ctrl = match.controlled;
-    let fx = ball.x;
-    let fz = ball.z;
-    if (ctrl) {
-      const d = Math.hypot(ctrl.x - ball.x, ctrl.z - ball.z);
-      const w = clamp(1 - d / 28, 0, 0.5);
-      fx = lerp(ball.x, ctrl.x, w * 0.5);
-      fz = lerp(ball.z, ctrl.z, w * 0.5);
-    }
 
-    // keep the camera inside the arena
-    const cx = clamp(fx, -PITCH.halfL + 8, PITCH.halfL - 8);
-    const cz = clamp(fz, -PITCH.halfW + 6, PITCH.halfW - 6);
-
-    this.target.set(cx, 0, cz);
-
-    // Intro sweep: orbit around the centre spot
+    // ---------------------------------------------------------- intro sweep
     if (this.introActive) {
       this.introT += dt;
-      this.orbit += dt * 0.35;
-      const t = clamp(this.introT / 4.6, 0, 1);
+      this.introOrbit += dt * 0.32;
+      const t = clamp(this.introT / 4.2, 0, 1);
       const ease = 1 - Math.pow(1 - t, 3);
-      const r = lerp(78, 46, ease);
-      const h = lerp(12, preset.height, ease);
-      const desired = this._v.set(
-        Math.sin(this.orbit) * r,
-        h,
-        Math.cos(this.orbit) * r * 0.82,
+      const radius = lerp(86, 44, ease);
+      const height = lerp(11, preset.height, ease);
+      const target = this._v.set(
+        Math.sin(this.introOrbit) * radius,
+        height,
+        Math.cos(this.introOrbit) * radius * 0.85,
       );
-      this.camera.position.lerp(desired, 1 - Math.exp(-3.0 * dt));
-      this.curLook.lerp(this._v.set(0, 1.6, 0), 1 - Math.exp(-4 * dt));
+      this.camera.position.lerp(target, 1 - Math.exp(-3.2 * dt));
+      this.curLook.lerp(this._v.set(0, 1.4, 0), 1 - Math.exp(-4 * dt));
       this.camera.lookAt(this.curLook);
       if (t >= 1) {
         this.introActive = false;
@@ -126,83 +190,94 @@ export class MatchCamera {
       return;
     }
 
-    // Dynamic distance based on how spread out the action is + goal zoom
-    const baseBack = preset.back;
-    const spreadBoost = clamp(match.ball.speed / 26, 0, 1) * 4;
-    let back = baseBack + spreadBoost;
-
-    if (this.goalZoom > 0) {
-      this.goalZoom -= dt;
-      const k = clamp(this.goalZoom / 3.4, 0, 1);
-      // swoop in on the celebration, then ease back out to the restart
-      const ease = Math.sin(Math.min(1, k * 1.35) * Math.PI) * 0.55 + k * 0.45;
-      back = lerp(back, baseBack * 0.55, ease);
+    // ------------------------------------------------------- framing target
+    // Blend the ball and the user's player so the player is never off-screen.
+    let fx = ball.x;
+    let fz = ball.z;
+    if (ctrl) {
+      const d = Math.hypot(ctrl.x - ball.x, ctrl.z - ball.z);
+      const w = clamp(1 - d / 30, 0, 0.62);
+      fx = lerp(ball.x, ctrl.x, w * 0.55);
+      fz = lerp(ball.z, ctrl.z, w * 0.55);
     }
 
-    // mode-specific offsets
-    const lateral = Math.sin(performance.now() * 0.00016) * preset.lateral * 10;
-    const goalDir = clamp(cz / PITCH.halfW, -1, 1);
-    const desiredX = cx - 1.0 + lateral * 0.4;
-    const desiredZ = cz + back * 0.92;
-    const desiredY = preset.height * (1 + clamp(Math.abs(cx) / PITCH.halfL, 0, 1) * 0.12);
+    // portrait screens pull back a little further
+    const zoomOut = this.aspect < 1 ? 1 + (1 - this.aspect) * 0.5 : 1;
 
-    const smoothing = preset.smoothing;
-    const k = 1 - Math.exp(-smoothing * dt);
+    let back = preset.back * zoomOut;
+    if (this.goalZoom > 0) {
+      this.goalZoom -= dt;
+      const k = clamp(this.goalZoom / 3.2, 0, 1);
+      const swoop = Math.sin(Math.min(1, k * 1.25) * Math.PI) * 0.5 + k * 0.5;
+      back = lerp(back, preset.back * 0.58, swoop);
+    }
+
+    let desiredX;
+    let desiredY;
+    let desiredZ;
+    let lookX;
+    let lookY;
+    let lookZ;
+
+    if (preset.mode === 'behind' && ctrl) {
+      // over-the-shoulder rig that trails the player's run
+      const facing = ctrl.facing;
+      const fxDir = Math.sin(facing);
+      const fzDir = Math.cos(facing);
+      desiredX = ctrl.x - fxDir * back * 0.75;
+      desiredZ = ctrl.z - fzDir * back * 0.75;
+      desiredY = preset.height;
+      lookX = ctrl.x + fxDir * preset.lookAhead;
+      lookZ = ctrl.z + fzDir * preset.lookAhead;
+      lookY = 1.1;
+    } else {
+      // Side-on rig: the camera always stands OUTSIDE the touchline so the frame
+      // is filled with the field rather than the near-side grass. It pans along
+      // the length of the pitch with the ball and leans in for goalmouth action.
+      const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
+      desiredX = clamp(fx * 0.92, -PITCH.halfL + 20, PITCH.halfL - 20) + lateralDrift;
+      desiredZ = PITCH.halfW + preset.back;
+      desiredY = preset.height * (1 - clamp((Math.abs(fx) - 20) / 60, 0, 1) * 0.1);
+      lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
+      lookZ = fz + clamp(ball.vz * 0.08, -2.5, 2.5);
+      // aim slightly beyond the ball so the horizon, stands and far goal all sit
+      // in the upper half of the frame instead of emptying the top third
+      lookY = 1.6;
+    }
+
+    const k = 1 - Math.exp(-preset.smoothing * dt);
     this.cur.x += (desiredX - this.cur.x) * k;
     this.cur.y += (desiredY - this.cur.y) * k;
     this.cur.z += (desiredZ - this.cur.z) * k;
-
     this.camera.position.copy(this.cur);
 
-    // look target slightly ahead of the ball toward the attacking goal
-    const aheadX = this._v.set(cx + clamp(ball.vx * 0.12, -4, 4), 1.2, cz + clamp(ball.vz * 0.1, -3, 3));
-    const lk = 1 - Math.exp(-6 * dt);
-    this.curLook.lerp(aheadX, lk);
+    const lk = 1 - Math.exp(-7 * dt);
+    this.curLook.x += (lookX - this.curLook.x) * lk;
+    this.curLook.y += (lookY - this.curLook.y) * lk;
+    this.curLook.z += (lookZ - this.curLook.z) * lk;
     this.camera.lookAt(this.curLook);
 
-    // camera shake
-    if (this.shake > 0.001) {
-      const s = this.shake * this.shake * 0.6;
-      this.camera.position.x += (Math.random() - 0.5) * s;
-      this.camera.position.y += (Math.random() - 0.5) * s;
-      this.camera.position.z += (Math.random() - 0.5) * s;
-      this.shake *= Math.exp(-4.5 * dt);
+    // ------------------------------------------------------------- shake
+    if (this.trauma > 0.001) {
+      this.shakeTime += dt;
+      const s = this.trauma * this.trauma * 0.85;
+      const t = this.shakeTime * 34;
+      this._shake.set(
+        (Math.sin(t * 1.7) + Math.sin(t * 3.1)) * 0.5,
+        (Math.sin(t * 2.3) + Math.sin(t * 4.7)) * 0.5,
+        (Math.sin(t * 1.3) + Math.sin(t * 2.9)) * 0.5,
+      );
+      this.camera.position.x += this._shake.x * s;
+      this.camera.position.y += this._shake.y * s * 0.7;
+      this.camera.position.z += this._shake.z * s;
+      this.trauma *= Math.exp(-4.2 * dt);
     }
 
-    // subtle dynamic FOV for speed
-    const targetFov = preset.fov + clamp(match.ball.speed / 40, 0, 1) * 3;
-    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-2 * dt));
+    // ------------------------------------------------- dynamic lens (speed)
+    const targetFov = this.preset.fov + clamp(ball.speed / 42, 0, 1) * 2.5;
+    if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-2.2 * dt));
       this.camera.updateProjectionMatrix();
     }
-  }
-
-  /** Map screen-space stick input (-1..1) to pitch-space movement. */
-  screenToPitch(screenX, screenZ) {
-    if (Math.abs(screenX) + Math.abs(screenZ) < 1e-4) return { x: 0, z: 0 };
-    // The camera sits at +z looking toward -z. Screen up (screenZ < 0) pushes
-    // the player away from the camera: +x. Screen right (screenX > 0) is -z.
-    let x = -screenZ;
-    let z = -screenX;
-    // in top-down modes the axes rotate so "up" means "toward the far end"
-    if (this.mode === 'tv') {
-      x = -screenZ;
-      z = -screenX;
-    }
-    const m = Math.hypot(x, z) || 1;
-    return { x: x / Math.max(1, m), z: z / Math.max(1, m) };
-  }
-
-  applyAspect(aspect) {
-    if (aspect < 1) {
-      // portrait: widen the lens and raise the camera so the pitch still fits
-      const preset = PRESETS[this.mode];
-      this.camera.fov = Math.min(78, preset.fov * (1 + (1 - aspect) * 0.85));
-      this.portrait = 1;
-    } else {
-      this.camera.fov = PRESETS[this.mode].fov;
-      this.portrait = 0;
-    }
-    this.camera.updateProjectionMatrix();
   }
 }

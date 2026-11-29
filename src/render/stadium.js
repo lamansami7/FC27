@@ -525,8 +525,8 @@ function buildHaze() {
     const side = i % 2 ? 1 : -1;
     s.position.set(
       (Math.random() - 0.5) * 150,
-      14 + Math.random() * 8,
-      side * (56 + Math.random() * 20),
+      22 + Math.random() * 10,
+      side * (74 + Math.random() * 24),
     );
     group.add(s);
   }

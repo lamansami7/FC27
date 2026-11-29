@@ -648,3 +648,279 @@ button {
   .card { padding: 14px; }
   .kit-preview { height: 60px; }
 }
+
+
+/* ============================================================
+   NAME LABELS (projected to DOM)
+   ============================================================ */
+#labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 15;
+}
+.nametag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 7px;
+  background: rgba(6, 12, 22, 0.78);
+  border: 1px solid rgba(150, 200, 240, 0.22);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(232, 242, 255, 0.82);
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  transition: opacity 0.18s linear;
+  will-change: transform;
+}
+.nametag .nt-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+.nametag.us { color: #7ff0c8; }
+.nametag.them { color: #b9c6dd; }
+.nametag.selected {
+  color: #04140f;
+  background: linear-gradient(135deg, #38e8b0, #1ec98f);
+  border-color: rgba(56, 232, 176, 0.9);
+  box-shadow: 0 4px 18px rgba(56, 232, 176, 0.45);
+  font-weight: 900;
+}
+.nametag.selected .nt-dot { background: #04140f; box-shadow: none; }
+
+/* ============================================================
+   SCOREBOARD EXTRAS
+   ============================================================ */
+.sb-crest {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  flex: none;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.sb-name { white-space: nowrap; }
+.sb-clock i {
+  display: block;
+  font-style: normal;
+  font-size: 8px;
+  letter-spacing: 0.2em;
+  color: var(--faint);
+  text-transform: uppercase;
+  margin-top: 1px;
+}
+
+/* ============================================================
+   MENU LAYOUT EXTRAS
+   ============================================================ */
+.col { display: grid; gap: 16px; align-content: start; }
+
+.opt span { display: block; }
+.opt small { margin-top: 4px; }
+
+.kit-preview {
+  height: auto;
+  min-height: 78px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: flex-start;
+}
+.kit-preview .shirt { width: 38px; height: 46px; flex: none; }
+.kit-preview .kit-info { flex: 1; }
+.kit-preview .kit-info b {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  font-weight: 800;
+}
+.kit-preview .kit-info span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--faint);
+  letter-spacing: 0.08em;
+  margin-top: 3px;
+}
+.kit-preview .num { position: static; margin-left: auto; }
+
+/* season panel */
+.season-panel { padding: 18px; }
+.season-panel h3 {
+  margin: 0 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 800;
+}
+.season-brief { font-size: 11.5px; color: var(--dim); line-height: 1.5; margin-bottom: 8px; }
+.season-brief b { color: var(--ink); }
+.fixture {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(56, 232, 176, 0.08);
+  border: 1px solid rgba(56, 232, 176, 0.24);
+  text-align: center;
+  margin-bottom: 12px;
+}
+.board.mini .board-row { padding: 5px 8px; font-size: 11px; }
+.board.mini .nm { display: flex; align-items: center; gap: 6px; }
+.board .dot { width: 7px; height: 7px; border-radius: 2px; flex: none; display: inline-block; }
+
+/* ============================================================
+   RESULT + PAUSE EXTRAS
+   ============================================================ */
+.score-line {
+  font-family: var(--mono);
+  font-size: 30px;
+  letter-spacing: 0.12em;
+  margin: 4px 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.score-line i { font-style: normal; color: var(--faint); }
+.league-line {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--home);
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(56, 232, 176, 0.09);
+  border: 1px solid rgba(56, 232, 176, 0.24);
+  margin-bottom: 16px;
+}
+.overlay-card.wide { width: min(560px, 100%); text-align: left; }
+
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+.settings-rows { display: grid; gap: 4px; margin-bottom: 18px; }
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.setting-row label {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 700;
+  flex: none;
+}
+.setting-input {
+  flex: 1;
+  max-width: 220px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+}
+.setting-input:focus { border-color: rgba(56, 232, 176, 0.55); background: rgba(56, 232, 176, 0.06); }
+.choice-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chip-btn {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--dim);
+  transition: all 0.16s;
+}
+.chip-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.chip-btn.on {
+  background: rgba(56, 232, 176, 0.16);
+  border-color: rgba(56, 232, 176, 0.55);
+  color: var(--home);
+}
+
+/* ============================================================
+   HELP
+   ============================================================ */
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+@media (max-width: 560px) { .help-grid { grid-template-columns: 1fr; } }
+.help-grid > div { display: grid; gap: 5px; align-content: start; }
+.help-grid p { margin: 0; font-size: 11px; color: var(--dim); line-height: 1.5; }
+
+/* ============================================================
+   TOUCH LAYOUT REFRESH
+   ============================================================ */
+.tbtn.switch {
+  right: 34px;
+  bottom: 236px;
+  width: 46px;
+  height: 46px;
+  font-size: 17px;
+  background: rgba(255, 255, 255, 0.09);
+}
+@media (max-width: 720px) {
+  .tbtn.switch { bottom: 224px; right: 28px; }
+  #stick { width: 116px; height: 116px; bottom: 88px; }
+  .tbtn.pass { right: 118px; bottom: 96px; width: 60px; height: 60px; }
+  .tbtn.shoot { right: 28px; bottom: 120px; width: 78px; height: 78px; }
+  .tbtn.sprint { right: 36px; bottom: 34px; width: 54px; height: 54px; }
+  .nametag { font-size: 9px; padding: 2px 6px; }
+  #power { bottom: 214px; }
+}
+
+@media (max-width: 900px) {
+  .menu-grid { grid-template-columns: 1fr; }
+  .col { order: -1; }
+}
+
+.context-banner {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--home);
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: rgba(8, 14, 26, 0.8);
+  border: 1px solid rgba(56, 232, 176, 0.28);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 21;
+}
+@media (max-width: 720px) {
+  .context-banner { top: 58px; font-size: 8px; padding: 4px 9px; }
+}
+
+.brand-mark svg { color: var(--home); display: block; }
+.opt .opt-ico svg { display: block; }
+.icon-btn svg { display: block; }
+.icon-btn.off { opacity: 0.45; }

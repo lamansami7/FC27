@@ -43,6 +43,7 @@ export class Player {
     this.diveAnim = 0;
     this.diveDir = 0;
     this.flash = 0;
+    this.celebrate = 0;
     this.lastAction = '';
     this.decisionTimer = 0;
     this.aiTarget = { x: opts.x, z: opts.z };
@@ -120,6 +121,7 @@ export class Player {
     if (this.tackleAnim > 0) this.tackleAnim = Math.max(0, this.tackleAnim - dt * 3.2);
     if (this.diveAnim > 0) this.diveAnim = Math.max(0, this.diveAnim - dt * 1.9);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2);
+    if (this.celebrate > 0) this.celebrate = Math.max(0, this.celebrate - dt * 0.55);
   }
 
   faceToward(x, z, dt) {
