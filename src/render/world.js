@@ -197,6 +197,9 @@ export class World {
       this.stadium.scoreboard.rotation.y += dt * 0.06;
     }
 
+    if (this.postfx) {
+      this.postfx.setSpeed(Math.min(1, (match?.ball?.speed ?? 0) / 38));
+    }
     if (this.useBloom && this.postfx) this.postfx.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }

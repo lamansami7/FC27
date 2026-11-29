@@ -208,12 +208,14 @@ export class MatchCamera {
     // portrait screens pull back a little further
     const zoomOut = this.aspect < 1 ? 1 + (1 - this.aspect) * 0.5 : 1;
 
-    let back = preset.back * zoomOut;
+    const back = preset.back * zoomOut;
+    // Celebration: keep the rig exactly where it is and tighten the lens. Moving
+    // the camera toward the pitch pushes it into the tier behind.
+    let goalTighten = 0;
     if (this.goalZoom > 0) {
       this.goalZoom -= dt;
       const k = clamp(this.goalZoom / 3.2, 0, 1);
-      const swoop = Math.sin(Math.min(1, k * 1.25) * Math.PI) * 0.5 + k * 0.5;
-      back = lerp(back, preset.back * 0.58, swoop);
+      goalTighten = Math.sin(Math.min(1, k * 1.3) * Math.PI) * 0.55 + k * 0.2;
     }
 
     let desiredX;
@@ -241,7 +243,9 @@ export class MatchCamera {
       // is filled with the field rather than the near-side grass. It pans along
       // the length of the pitch with the ball and leans in for goalmouth action.
       const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
-      desiredX = clamp(fx * 0.86, -PITCH.halfL + 30, PITCH.halfL - 30) + lateralDrift;
+      // Stay well clear of the end stands: past +-26m the rig would be looking
+      // through the corner of the bowl.
+      desiredX = clamp(fx * 0.55, -26, 26) + lateralDrift;
       // sit just outside the advertising boards, in the front rows
       // stand above the front of the rake so the near crowd never fills the lens
       desiredZ = PITCH.halfW + 9 + preset.back;
@@ -282,7 +286,10 @@ export class MatchCamera {
     }
 
     // ------------------------------------------------- dynamic lens (speed)
-    const targetFov = this.preset.fov + clamp(ball.speed / 42, 0, 1) * 2.5;
+    const targetFov =
+      this.preset.fov +
+      clamp(ball.speed / 42, 0, 1) * 2.5 -
+      (goalTighten || 0) * 9;
     if (Math.abs(this.camera.fov - targetFov) > 0.08) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-2.2 * dt));
       this.camera.updateProjectionMatrix();

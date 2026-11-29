@@ -479,18 +479,21 @@ function buildFloodlights(root) {
 
   // Base illumination: a bright overhead "stadium roof" light keeps every
   // surface readable, then the four corner floods model the real rig.
-  const top = new THREE.DirectionalLight(0xf4f9ff, 0.68);
-  top.position.set(18, 60, 26);
+  // One shadow-casting key light from high above the roof. This is what puts
+  // player shadows on the grass — without it the squad looks like stickers.
+  const top = new THREE.DirectionalLight(0xf4f9ff, 0.78);
+  top.position.set(16, 62, 24);
   top.castShadow = true;
-  top.shadow.mapSize.set(1536, 1536);
-  top.shadow.camera.left = -68;
-  top.shadow.camera.right = 68;
-  top.shadow.camera.top = 48;
-  top.shadow.camera.bottom = -48;
+  top.shadow.mapSize.set(2048, 2048);
+  top.shadow.camera.left = -76;
+  top.shadow.camera.right = 76;
+  top.shadow.camera.top = 58;
+  top.shadow.camera.bottom = -58;
   top.shadow.camera.near = 1;
-  top.shadow.camera.far = 150;
-  top.shadow.bias = -0.0009;
-  top.shadow.normalBias = 0.03;
+  top.shadow.camera.far = 170;
+  top.shadow.bias = -0.0006;
+  top.shadow.normalBias = 0.022;
+  top.shadow.radius = 2.2;
   group.add(top);
 
   const hemi = new THREE.HemisphereLight(0x9cc0e8, 0x0c2018, 0.42);
