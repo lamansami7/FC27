@@ -65,18 +65,56 @@ Four rigs, cycled with `C`:
 Each rig is aspect-aware: portrait phones get a wider lens and pull back so the
 pitch still frames properly.
 
+The side rigs sit in the apron between the touchline and the first row. That is
+the only position outside the bowl that is neither inside the seating deck nor
+clipping the perimeter wall — parking them further back puts the camera inside
+the near stand, and the near slope fills both edges of the frame.
+
+The match opens on an aerial approach: the camera starts high and outside the
+building, arcs in over the roof and settles into the match rig.
+
 ## Presentation
 
-- Articulated players: hips, knees, ankles, shoulders, elbows, with a proper
-  stride cycle, kick follow-through, slide tackling, keeper dives and goal
-  celebrations.
-- Kit rendering per club: stripes, hoops, sashes, pinstripes, collars, numbers.
+**The stadium**
+
+- Raked seating on all four sides, generated from a custom geometry profile —
+  21 m from pitch level to the back row, with the corners closed.
+- ~22,000 instanced spectators on a custom shader with per-instance phase, tint
+  and bob speed. Each one is carved into a head-and-shoulders silhouette, so the
+  stand reads as people rather than confetti. Depth-shaded row by row, with a
+  rare phone flash in the crowd.
+- Cantilevered roof with lit fascia and neon trim, four floodlight pylons, TIFO
+  banners in the front rows, continuous perimeter wall.
+- Centre-hung four-sided scoreboard, volumetric floodlight shafts, drifting motes.
+- A full exterior: concourse facade with lit glazing, corner returns and ground
+  slab, so the building holds up from the aerial intro camera.
+
+**Players**
+
+- Articulated: hips, knees, ankles, shoulders, elbows, with a proper stride cycle,
+  kick follow-through, slide tackling, keeper dives and goal celebrations.
+- Lathed body profiles — a torso that tapers shoulders to waist, deltoids, a
+  pelvis tying the legs in, calf muscles below the knee, shaped boots and a face.
+- Kit patterns are thin shells generated from the same profile as the torso, so
+  stripes, hoops, sashes and pinstripes sit on the surface.
+
+**Ball and pitch**
+
 - Ball with Magnus curve, spin, bounce, post/crossbar rebounds and net capture.
-- Motion trail on struck balls, sprint streaks, contact shadows.
+- Goal nets are subdivided and ripple outward from where the ball crossed the line.
+- Wet night pitch: a blade-level normal map plus a wetness roughness map with
+  damp patches and worn goalmouths, so the floodlights skate across the surface.
+- Camera-facing motion trail ribbon on struck balls, sprint streaks, contact shadows.
+
+**Look**
+
+- Bloom plus a cinematic finish pass: vignette, edge chromatic aberration,
+  animated grain and radial speed blur driven by ball speed.
+- Night sky with a city glow on the horizon and two twinkling star layers.
+- Camera shake on tackles and goals, celebration lens push, confetti and shockwaves.
 - Nameplates projected to the DOM, so they stay crisp at any resolution and fade
   with distance.
-- Bloom post-processing, calibrated night lighting, adaptive quality.
-- Camera shake on tackles and goals, celebration swoop, confetti and shockwaves.
+- Adaptive quality: the renderer drops resolution and effects if frames get slow.
 - Synthesised audio: crowd swell, kicks by power, woodwork, whistle, goals.
 
 ## Difficulty
