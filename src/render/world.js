@@ -42,6 +42,7 @@ export class World {
     this.stadium = buildStadium(scene, renderer);
     this.effects = new Effects(scene);
     this.ballModel = new BallModel(scene);
+    this.ballModel.setCamera(this.camera);
     this.matchCamera = new MatchCamera(camera, scene);
     this.models = [];
     this._proj = new THREE.Vector3();
@@ -139,12 +140,18 @@ export class World {
         fx.confettiBurst(data.x * 0.5, data.z * 0.5);
         this.matchCamera.addShake(1.6);
         this.matchCamera.celebrate(3.4);
+        this.postfx?.flash(0.9);
+        // stagger the net ripple across a couple of frames so it reads as the
+        // ball hitting the mesh, not a mesh that was already moving
+        this.pendingNet = { side, y: clamp(match.ball.y, 0.2, 2.2), z: match.ball.z };
         break;
       }
       case 'post':
       case 'crossbar': {
         fx.burst(data.x, 2.2, data.z, { count: 18, color: new THREE.Color(0xffffff), speed: 7, size: 1.1, life: 0.6, up: 3 });
+        fx.ring(data.x, data.z, new THREE.Color(0xffffff), 2.4, 0.4);
         this.matchCamera.addShake(0.55);
+        this.postfx?.flash(0.18);
         break;
       }
       case 'parry':
@@ -177,6 +184,18 @@ export class World {
       m.setSelected(this.selectRingFor(m));
     }
     this.ballModel.update(dt, match.ball);
+
+    // Goal net ripple, triggered on the frame after the ball crosses the line so
+    // the bulge lands where the ball actually went.
+    if (this.stadium?.goals) {
+      for (const goal of this.stadium.goals) {
+        if (this.pendingNet && goal.userData.side === this.pendingNet.side) {
+          goal.userData.hitNet(this.pendingNet.y, this.pendingNet.z);
+          this.pendingNet = null;
+        }
+        goal.userData.updateNet(dt);
+      }
+    }
     this.effects.update(dt);
     this.matchCamera.update(dt, match);
 

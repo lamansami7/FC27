@@ -246,9 +246,16 @@ export class MatchCamera {
       // Stay well clear of the end stands: past +-26m the rig would be looking
       // through the corner of the bowl.
       desiredX = clamp(fx * 0.55, -26, 26) + lateralDrift;
-      // sit just outside the advertising boards, in the front rows
-      // stand above the front of the rake so the near crowd never fills the lens
-      desiredZ = PITCH.halfW + 9 + preset.back;
+      // Sit in the apron between the touchline and the first row.
+      //
+      // The near stand's rake starts at z = halfW + 2.6 (36.6) and climbs
+      // outward from there; the perimeter wall is at halfW + 3.6 (38). Any z at
+      // or beyond 36.6 is inside the stand, and a rig there either buries itself
+      // in the near deck (blank grey wedges down both edges of the frame) or
+      // clips the wall. The gap between the touchline and the front row is the
+      // only place outside the bowl, so the rig lives there and takes its
+      // height from the preset alone.
+      desiredZ = PITCH.halfW + 1.1;
       desiredY = preset.height;
       lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
       // look across to the far side of the pitch, not straight at the ball —

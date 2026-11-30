@@ -577,26 +577,42 @@ export class BallModel {
     this.glow.position.y = 0.018;
     scene.add(this.glow);
 
-    const N = 28;
+    // Trail: a camera-facing ribbon rather than a 1px line, so the ball reads as
+    // something moving fast through space instead of a dot with a thin thread.
+    const N = 30;
     this.trailN = N;
-    this.trailPos = new Float32Array(N * 3);
+    this.trailPos = new Float32Array(N * 2 * 3);
+    this.trailAlpha = new Float32Array(N * 2);
+    const colors = new Float32Array(N * 2 * 3);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.trailAlpha, 1));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const idx = [];
+    for (let i = 0; i < N - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    geo.setIndex(idx);
     geo.setDrawRange(0, 0);
-    this.trail = new THREE.Line(
+    this.trail = new THREE.Mesh(
       geo,
-      new THREE.LineBasicMaterial({
-        color: 0xa8f7dd,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.85,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        side: THREE.DoubleSide,
       }),
     );
     this.trail.frustumCulled = false;
     scene.add(this.trail);
     this.points = [];
     this._axis = new THREE.Vector3();
+    this._side = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this._toCam = new THREE.Vector3();
   }
 
   update(dt, ball) {
@@ -622,14 +638,57 @@ export class BallModel {
       this.points.pop();
     }
     const n = this.points.length;
+    const colAttr = this.trail.geometry.attributes.color;
+    const camPos = this._camPos || (this._camPos = new THREE.Vector3());
+    if (this.camera) camPos.copy(this.camera.position);
+    else camPos.set(0, 20, 0);
+
     for (let i = 0; i < n; i++) {
-      this.trailPos[i * 3] = this.points[i].x;
-      this.trailPos[i * 3 + 1] = this.points[i].y;
-      this.trailPos[i * 3 + 2] = this.points[i].z;
+      const p = this.points[i];
+      const q = this.points[Math.min(i + 1, n - 1)];
+      const pr = this.points[Math.max(i - 1, 0)];
+
+      // tangent along the trail, and the view direction to this point
+      this._dir.set(q.x - pr.x, q.y - pr.y, q.z - pr.z);
+      if (this._dir.lengthSq() < 1e-8) this._dir.set(0, 0, 1);
+      this._dir.normalize();
+      this._toCam.set(camPos.x - p.x, camPos.y - p.y, camPos.z - p.z).normalize();
+      // ribbon width axis = tangent x view, so the strip always faces the camera
+      this._side.crossVectors(this._dir, this._toCam).normalize();
+
+      // taper: fat at the ball, thin at the tail
+      const f = 1 - i / Math.max(1, n - 1);
+      const w = 0.02 + f * 0.11 * Math.min(1, v / 22);
+      const a = i * 2;
+      this.trailPos[a * 3] = p.x + this._side.x * w;
+      this.trailPos[a * 3 + 1] = p.y + this._side.y * w;
+      this.trailPos[a * 3 + 2] = p.z + this._side.z * w;
+      const b = a + 1;
+      this.trailPos[b * 3] = p.x - this._side.x * w;
+      this.trailPos[b * 3 + 1] = p.y - this._side.y * w;
+      this.trailPos[b * 3 + 2] = p.z - this._side.z * w;
+
+      const alpha = Math.pow(f, 1.6) * 0.85;
+      this.trailAlpha[a] = alpha;
+      this.trailAlpha[b] = alpha;
+      const c = 0.55 + f * 0.45;
+      colAttr.array[a * 3] = c * 0.66;
+      colAttr.array[a * 3 + 1] = c;
+      colAttr.array[a * 3 + 2] = c * 0.92;
+      colAttr.array[b * 3] = c * 0.66;
+      colAttr.array[b * 3 + 1] = c;
+      colAttr.array[b * 3 + 2] = c * 0.92;
     }
-    this.trail.geometry.setDrawRange(0, n);
+
+    this.trail.geometry.setDrawRange(0, Math.max(0, (n - 1) * 6));
     this.trail.geometry.attributes.position.needsUpdate = true;
-    this.trail.material.opacity = Math.min(0.5, v / 70);
+    this.trail.geometry.attributes.aAlpha.needsUpdate = true;
+    this.trail.geometry.attributes.color.needsUpdate = true;
+    this.trail.material.opacity = Math.min(0.9, 0.15 + v / 46);
+  }
+
+  setCamera(cam) {
+    this.camera = cam;
   }
 
   reset() {

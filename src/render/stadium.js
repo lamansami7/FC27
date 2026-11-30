@@ -407,20 +407,25 @@ function buildGoal(s) {
     roughness: 1,
   });
 
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), netMat);
-  back.position.set(-depth * s * 0 + (s > 0 ? depth : -depth), gh / 2, 0);
+  // Nets are subdivided so the goal mesh can be rippled on impact. Kept in a
+  // dedicated group so the deformation only touches the netting, not the frame.
+  const net = new THREE.Group();
+  g.add(net);
+
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh, 10, 8), netMat);
+  back.position.set(s > 0 ? depth : -depth, gh / 2, 0);
   back.rotation.y = Math.PI / 2;
-  g.add(back);
+  net.add(back);
 
   for (const z of [-gw / 2, gw / 2]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(depth, gh), netMat);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(depth, gh, 6, 8), netMat);
     side.position.set((s > 0 ? depth : -depth) / 2, gh / 2, z);
-    g.add(side);
+    net.add(side);
   }
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(depth, gw), netMat);
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(depth, gw, 6, 10), netMat);
   roof.rotation.x = Math.PI / 2;
   roof.position.set((s > 0 ? depth : -depth) / 2, gh, 0);
-  g.add(roof);
+  net.add(roof);
 
   // net frame bars
   const thin = new THREE.MeshStandardMaterial({ color: 0x9fd8ee, metalness: 0.6, roughness: 0.4 });
@@ -437,6 +442,68 @@ function buildGoal(s) {
   g.add(tb);
 
   g.position.x = s * PITCH.halfL;
+
+  // Cache each net vertex's rest position so the ripple can spring back to it.
+  const rest = [];
+  net.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry = o.geometry.clone();
+    const pos = o.geometry.attributes.position;
+    rest.push({ mesh: o, base: Float32Array.from(pos.array) });
+  });
+
+  g.userData = {
+    side: s,
+    depth,
+    width: gw,
+    height: gh,
+    net,
+    rest,
+    // seconds of ripple left, and where along the goal the ball struck
+    ripple: 0,
+    hit: new THREE.Vector3(),
+  };
+
+  /**
+   * Kick off a net ripple. `worldY`/`worldZ` locate the impact within the goal
+   * mouth so the bulge appears where the ball actually went.
+   */
+  g.userData.hitNet = (worldY, worldZ) => {
+    g.userData.ripple = 1;
+    g.userData.hit.set(0, worldY, worldZ);
+  };
+
+  g.userData.updateNet = (dt) => {
+    const u = g.userData;
+    if (u.ripple <= 0) return;
+    u.ripple = Math.max(0, u.ripple - dt * 0.62);
+    const t = u.ripple;
+    const amp = Math.sin(t * Math.PI) * 0.42 * t;
+    const phase = (1 - t) * 26;
+
+    for (const { mesh, base } of u.rest) {
+      const pos = mesh.geometry.attributes.position;
+      const arr = pos.array;
+      for (let i = 0; i < arr.length; i += 3) {
+        const bx = base[i];
+        const by = base[i + 1];
+        const bz = base[i + 2];
+        // distance from the impact point, in the goal's local frame
+        const dy = by - u.hit.y;
+        const dz = bz - u.hit.z;
+        const d = Math.sqrt(dy * dy + dz * dz * 0.35 + bx * bx * 0.08);
+        const falloff = Math.exp(-d * 0.55);
+        const wave = Math.sin(d * 2.4 - phase) * falloff * amp;
+        // push the netting away from the pitch along the goal's axis
+        arr[i] = bx + wave * 0.9 * Math.sign(bx || 1);
+        arr[i + 1] = by + wave * 0.25;
+        arr[i + 2] = bz + wave * 0.55;
+      }
+      pos.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+    }
+  };
+
   return g;
 }
 
@@ -576,16 +643,23 @@ function buildHaze() {
     depthTest: true,
     blending: THREE.AdditiveBlending,
   });
-  // light pools drifting above the stands, well outside the playing volume
+  // Light pools drifting above the stands.
+  //
+  // These are camera-facing billboards up to 80m across. Placed at z = +-78 with
+  // that width, the near edge reached z = 37 — inside the broadcast rig's travel
+  // — and any camera that entered the quad got a full-screen grey wash. They
+  // have to start beyond the back of the stand, and the half-width has to be
+  // accounted for when picking that distance.
+  const CAM_MAX_Z = 58; // furthest the rigs ever travel from the centre line
   for (let i = 0; i < 10; i++) {
     const s = new THREE.Sprite(mat.clone());
-    const sc = 42 + Math.random() * 40;
+    const sc = 30 + Math.random() * 22; // <= 52 wide => half-width <= 26
     s.scale.set(sc, sc * 0.42, 1);
     const side = i % 2 ? 1 : -1;
     s.position.set(
       (Math.random() - 0.5) * 150,
-      22 + Math.random() * 10,
-      side * (74 + Math.random() * 24),
+      34 + Math.random() * 10,
+      side * (CAM_MAX_Z + 26 + 14 + Math.random() * 16),
     );
     group.add(s);
   }

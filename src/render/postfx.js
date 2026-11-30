@@ -88,8 +88,11 @@ const CinematicShader = {
       float grain = hash(uv * uResolution + uTime * 61.7) - 0.5;
       col += grain * uGrain;
 
-      // goal / impact flash
-      col += vec3(uFlash) * 0.35;
+      // Goal flash: a short, subtle ping. This used to add a flat 0.35 lift to
+      // every pixel, which greyed out the entire frame for a second because it
+      // lifts the blacks as much as the highlights. Keep it low and let the
+      // bloom pulse (see render()) carry the punch.
+      col += vec3(uFlash) * 0.05;
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -130,6 +133,7 @@ export class PostFX {
     this._time = 0;
     this._flash = 0;
     this._speed = 0;
+    this._baseBloom = this.bloom.strength;
   }
 
   setSize(w, h, dpr) {
@@ -144,7 +148,7 @@ export class PostFX {
     this._speed = Math.max(0, Math.min(1, normalised));
   }
 
-  /** Bright flash, used on goals. */
+  /** Bright flash, used on goals. Pulses the bloom rather than washing the frame. */
   flash(amount = 1) {
     this._flash = Math.min(1, this._flash + amount);
   }
@@ -154,8 +158,10 @@ export class PostFX {
     const u = this.cinematic.uniforms;
     u.uTime.value = this._time;
     u.uSpeed.value += (this._speed - u.uSpeed.value) * Math.min(1, dt * 8);
-    this._flash *= Math.exp(-4.5 * dt);
+    // fast decay: a flash should read as a hit, not a fade
+    this._flash *= Math.exp(-11 * dt);
     u.uFlash.value = this._flash;
+    this.bloom.strength = this._baseBloom + this._flash * 0.55;
     this.composer.render(dt);
   }
 
