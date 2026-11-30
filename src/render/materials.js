@@ -7,6 +7,86 @@ function cached(key, make) {
   return cache.get(key);
 }
 
+/**
+ * Grass normal map: a tileable blade pattern plus broad mow bands whose normals
+ * alternate so the stripes actually catch the floodlights. This is what makes a
+ * flat plane read as turf under a night rig.
+ */
+export function makePitchNormal() {
+  return cached('pitchNormal', () => {
+    const S = 512;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+
+    // neutral normal
+    ctx.fillStyle = 'rgb(128,128,255)';
+    ctx.fillRect(0, 0, S, S);
+
+    // blades: short strokes leaning in the light direction
+    for (let i = 0; i < 9000; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const lean = (Math.random() - 0.5) * 70;
+      const lum = 128 + lean;
+      const b = 255 - Math.abs(lean) * 0.5;
+      ctx.strokeStyle = `rgba(${Math.round(lum)},${Math.round(128 + lean * 0.35)},${Math.round(b)},0.5)`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + lean * 0.14, y - 2.2);
+      ctx.stroke();
+    }
+
+    // mow bands: alternate the normal's X tilt so light skims differently
+    const bands = 16;
+    for (let i = 0; i < bands; i++) {
+      const w = S / bands;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(150,128,255,0.28)' : 'rgba(106,128,255,0.28)';
+      ctx.fillRect(i * w, 0, w, S);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 4);
+    tex.colorSpace = THREE.NoColorSpace;
+    return tex;
+  });
+}
+
+/** Roughness map so worn areas in front of goal look drier than the flanks. */
+export function makePitchRoughness() {
+  return cached('pitchRough', () => {
+    const S = 256;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#b8b8b8';
+    ctx.fillRect(0, 0, S, S);
+    // slightly glossier down the middle where the ball rolls
+    const g = ctx.createLinearGradient(0, 0, S, 0);
+    g.addColorStop(0, 'rgba(150,150,150,0.5)');
+    g.addColorStop(0.5, 'rgba(190,190,190,0.5)');
+    g.addColorStop(1, 'rgba(150,150,150,0.5)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = `rgba(${180 + Math.random() * 60},0,0,0)`;
+      ctx.globalAlpha = 0.05;
+      ctx.fillRect(Math.random() * S, Math.random() * S, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.NoColorSpace;
+    return tex;
+  });
+}
+
 /** Procedural grass with mowing stripes + subtle noise. */
 export function makePitchTexture(renderer) {
   return cached('pitch', () => {
@@ -124,6 +204,32 @@ export function makeBallTexture() {
 }
 
 /** Net texture with transparency (alpha from a weave pattern). */
+/**
+ * Hard-edged spark: a bright core with a short falloff.
+ *
+ * makeGlowTexture is very soft, which is right for haze and light pools but
+ * turns a 70-particle goal burst into a cloud of soft blobs. Sparks need a tight
+ * bright centre so they read as individual points of light.
+ */
+export function makeSparkTexture() {
+  return cached('spark', () => {
+    const S = 64;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.22, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    const tex = new THREE.CanvasTexture(c);
+    return tex;
+  });
+}
+
 export function makeNetTexture() {
   return cached('net', () => {
     const S = 256;
@@ -154,6 +260,71 @@ export function makeNetTexture() {
 }
 
 /** Crowd texture — thousands of little dots with light variation. */
+/**
+ * Wetness map for the pitch.
+ *
+ * Night games are played on a watered surface, and the floodlights skate across
+ * it. This builds large soft patches of low roughness (wet, glossy) over a
+ * generally matte field, so the sheen is uneven the way a real pitch is — the
+ * centre circle and the goalmouths catch the light harder than the flanks.
+ */
+export function makePitchWetness() {
+  return cached('pitchWet', () => {
+    const S = 512;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+
+    // base: mostly matte
+    ctx.fillStyle = '#eaeaea';
+    ctx.fillRect(0, 0, S, S);
+
+    // broad damp patches
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const r = 40 + Math.random() * 110;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(150,150,150,0.45)');
+      g.addColorStop(1, 'rgba(150,150,150,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // the centre circle and both goalmouths get worn and glossy
+    const hotspots = [
+      [S / 2, S / 2, S * 0.20],
+      [S * 0.09, S / 2, S * 0.16],
+      [S * 0.91, S / 2, S * 0.16],
+    ];
+    for (const [x, y, r] of hotspots) {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(125,125,125,0.6)');
+      g.addColorStop(1, 'rgba(125,125,125,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // mow-band streaks following the stripes
+    ctx.globalAlpha = 0.22;
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i % 2 ? '#dedede' : '#f4f4f4';
+      ctx.fillRect(0, (i / 16) * S, S, S / 16);
+    }
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 3);
+    return tex;
+  });
+}
+
 export function makeCrowdTexture() {
   return cached('crowd', () => {
     const W = 1024;
@@ -180,7 +351,7 @@ export function makeCrowdTexture() {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
-    tex.repeat.set(6, 1);
+    tex.repeat.set(10, 3);
     return tex;
   });
 }

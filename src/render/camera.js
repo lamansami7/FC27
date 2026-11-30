@@ -10,31 +10,34 @@ import { clamp, lerp } from '../game/math.js';
  */
 const PRESETS = {
   broadcast: {
-    height: 32,
-    back: 30,
+    height: 19,
+    back: 11,
     lateral: 0.28,
-    lookAhead: 4,
+    lookAhead: 0,
+    lookUp: 2.5,
     smoothing: 3.4,
-    fov: 31,
+    fov: 36,
     // the camera sits *behind* the action looking along -z
     mode: 'side',
   },
   tv: {
-    height: 46,
-    back: 34,
+    height: 21,
+    back: 9,
     lateral: 0.06,
-    lookAhead: 1,
+    lookAhead: 0,
+    lookUp: 1.5,
     smoothing: 2.8,
-    fov: 30,
+    fov: 42,
     mode: 'side',
   },
   closeup: {
-    height: 17,
-    back: 4,
+    height: 12,
+    back: 6,
     lateral: 0.2,
-    lookAhead: 6,
+    lookAhead: 3,
+    lookUp: 1.5,
     smoothing: 4.2,
-    fov: 44,
+    fov: 48,
     mode: 'side',
   },
   player: {
@@ -42,6 +45,7 @@ const PRESETS = {
     back: 11,
     lateral: 0,
     lookAhead: 9,
+    lookUp: 2.2,
     smoothing: 5.4,
     fov: 55,
     mode: 'behind',
@@ -173,8 +177,16 @@ export class MatchCamera {
       this.introOrbit += dt * 0.32;
       const t = clamp(this.introT / 4.2, 0, 1);
       const ease = 1 - Math.pow(1 - t, 3);
-      const radius = lerp(86, 44, ease);
-      const height = lerp(11, preset.height, ease);
+      // Aerial approach: start high and well outside the building, arc in over
+      // the roof, then settle into the match rig.
+      //
+      // The old sweep began at radius 86 / height 11 — inside the concourse,
+      // below the seating deck, looking at the back of the stands. It has to
+      // clear the roof (23.5m) until it is inside the bowl footprint, so the
+      // height falls on a sharper ease than the radius does.
+      const radius = lerp(198, 44, ease);
+      const heightEase = Math.pow(ease, 1.65);
+      const height = lerp(96, preset.height, heightEase);
       const target = this._v.set(
         Math.sin(this.introOrbit) * radius,
         height,
@@ -204,12 +216,14 @@ export class MatchCamera {
     // portrait screens pull back a little further
     const zoomOut = this.aspect < 1 ? 1 + (1 - this.aspect) * 0.5 : 1;
 
-    let back = preset.back * zoomOut;
+    const back = preset.back * zoomOut;
+    // Celebration: keep the rig exactly where it is and tighten the lens. Moving
+    // the camera toward the pitch pushes it into the tier behind.
+    let goalTighten = 0;
     if (this.goalZoom > 0) {
       this.goalZoom -= dt;
       const k = clamp(this.goalZoom / 3.2, 0, 1);
-      const swoop = Math.sin(Math.min(1, k * 1.25) * Math.PI) * 0.5 + k * 0.5;
-      back = lerp(back, preset.back * 0.58, swoop);
+      goalTighten = Math.sin(Math.min(1, k * 1.3) * Math.PI) * 0.55 + k * 0.2;
     }
 
     let desiredX;
@@ -228,21 +242,34 @@ export class MatchCamera {
       desiredZ = ctrl.z - fzDir * back * 0.75;
       desiredY = preset.height;
       lookX = ctrl.x + fxDir * preset.lookAhead;
-      lookZ = ctrl.z + fzDir * preset.lookAhead;
-      lookY = 1.1;
+      // bias the look target away from the near touchline so the far stand is
+      // in frame rather than a wall of foreground grass
+      lookZ = ctrl.z + fzDir * preset.lookAhead - 7;
+      lookY = 1.6;
     } else {
       // Side-on rig: the camera always stands OUTSIDE the touchline so the frame
       // is filled with the field rather than the near-side grass. It pans along
       // the length of the pitch with the ball and leans in for goalmouth action.
       const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
-      desiredX = clamp(fx * 0.92, -PITCH.halfL + 20, PITCH.halfL - 20) + lateralDrift;
-      desiredZ = PITCH.halfW + preset.back;
-      desiredY = preset.height * (1 - clamp((Math.abs(fx) - 20) / 60, 0, 1) * 0.1);
+      // Stay well clear of the end stands: past +-26m the rig would be looking
+      // through the corner of the bowl.
+      desiredX = clamp(fx * 0.55, -26, 26) + lateralDrift;
+      // Sit in the apron between the touchline and the first row.
+      //
+      // The near stand's rake starts at z = halfW + 2.6 (36.6) and climbs
+      // outward from there; the perimeter wall is at halfW + 3.6 (38). Any z at
+      // or beyond 36.6 is inside the stand, and a rig there either buries itself
+      // in the near deck (blank grey wedges down both edges of the frame) or
+      // clips the wall. The gap between the touchline and the front row is the
+      // only place outside the bowl, so the rig lives there and takes its
+      // height from the preset alone.
+      desiredZ = PITCH.halfW + 1.1;
+      desiredY = preset.height;
       lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
-      lookZ = fz + clamp(ball.vz * 0.08, -2.5, 2.5);
-      // aim slightly beyond the ball so the horizon, stands and far goal all sit
-      // in the upper half of the frame instead of emptying the top third
-      lookY = 1.6;
+      // look across to the far side of the pitch, not straight at the ball —
+      // that is what puts the opposite stand, its crowd and the roof in frame
+      lookZ = clamp(fz * 0.5 - 16, -PITCH.halfW, PITCH.halfW);
+      lookY = preset.lookUp ?? 3;
     }
 
     const k = 1 - Math.exp(-preset.smoothing * dt);
@@ -274,7 +301,10 @@ export class MatchCamera {
     }
 
     // ------------------------------------------------- dynamic lens (speed)
-    const targetFov = this.preset.fov + clamp(ball.speed / 42, 0, 1) * 2.5;
+    const targetFov =
+      this.preset.fov +
+      clamp(ball.speed / 42, 0, 1) * 2.5 -
+      (goalTighten || 0) * 9;
     if (Math.abs(this.camera.fov - targetFov) > 0.08) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-2.2 * dt));
       this.camera.updateProjectionMatrix();

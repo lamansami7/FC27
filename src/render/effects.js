@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeGlowTexture } from './materials.js';
+import { makeGlowTexture, makeSparkTexture } from './materials.js';
 import { rand } from '../game/math.js';
 
 /**
@@ -24,7 +24,7 @@ export class Effects {
     geo.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTex: { value: makeGlowTexture('#ffffff') } },
+      uniforms: { uTex: { value: makeSparkTexture() } },
       vertexShader: /* glsl */ `
         attribute float size;
         varying vec3 vColor;
@@ -85,7 +85,7 @@ export class Effects {
     this.beams = [];
     for (const s of [-1, 1]) {
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 1.9, 9, 20, 1, true),
+        new THREE.CylinderGeometry(0.35, 1.5, 26, 16, 1, true),
         new THREE.MeshBasicMaterial({
           color: 0x38e8b0,
           transparent: true,
@@ -95,7 +95,7 @@ export class Effects {
           blending: THREE.AdditiveBlending,
         }),
       );
-      beam.position.set(s * 52.5, 4.5, 0);
+      beam.position.set(s * 52.5, 13, 0);
       this.group.add(beam);
       this.beams.push({ mesh: beam, life: 0, side: s });
     }
@@ -251,8 +251,8 @@ export class Effects {
         b.life -= dt;
         const t = 1 - Math.max(0, b.life) / b.max;
         const pulse = Math.sin(t * Math.PI);
-        b.mesh.material.opacity = pulse * 0.34;
-        b.mesh.scale.set(1 + pulse * 0.4, 1, 1 + pulse * 0.4);
+        b.mesh.material.opacity = pulse * 0.13;
+        b.mesh.scale.set(1 + pulse * 0.22, 1, 1 + pulse * 0.22);
         b.mesh.rotation.y += dt * 0.4;
         if (b.life <= 0) b.mesh.material.opacity = 0;
       }
