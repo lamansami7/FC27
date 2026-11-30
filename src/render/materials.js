@@ -234,6 +234,71 @@ export function makeNetTexture() {
 }
 
 /** Crowd texture — thousands of little dots with light variation. */
+/**
+ * Wetness map for the pitch.
+ *
+ * Night games are played on a watered surface, and the floodlights skate across
+ * it. This builds large soft patches of low roughness (wet, glossy) over a
+ * generally matte field, so the sheen is uneven the way a real pitch is — the
+ * centre circle and the goalmouths catch the light harder than the flanks.
+ */
+export function makePitchWetness() {
+  return cached('pitchWet', () => {
+    const S = 512;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+
+    // base: mostly matte
+    ctx.fillStyle = '#eaeaea';
+    ctx.fillRect(0, 0, S, S);
+
+    // broad damp patches
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const r = 40 + Math.random() * 110;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(150,150,150,0.45)');
+      g.addColorStop(1, 'rgba(150,150,150,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // the centre circle and both goalmouths get worn and glossy
+    const hotspots = [
+      [S / 2, S / 2, S * 0.20],
+      [S * 0.09, S / 2, S * 0.16],
+      [S * 0.91, S / 2, S * 0.16],
+    ];
+    for (const [x, y, r] of hotspots) {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(125,125,125,0.6)');
+      g.addColorStop(1, 'rgba(125,125,125,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // mow-band streaks following the stripes
+    ctx.globalAlpha = 0.22;
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i % 2 ? '#dedede' : '#f4f4f4';
+      ctx.fillRect(0, (i / 16) * S, S, S / 16);
+    }
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 3);
+    return tex;
+  });
+}
+
 export function makeCrowdTexture() {
   return cached('crowd', () => {
     const W = 1024;

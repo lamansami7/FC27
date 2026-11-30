@@ -5,8 +5,8 @@ import {
   makeGlowTexture,
   makeNetTexture,
   makePitchNormal,
-  makePitchRoughness,
   makePitchTexture,
+  makePitchWetness,
 } from './materials.js';
 import { buildLightShafts, buildMotes, buildScoreboard } from './atmosphere.js';
 import {
@@ -137,12 +137,16 @@ export function buildStadium(scene, renderer) {
   // ---------------------------------------------------------------- pitch
   const pitchGeo = new THREE.PlaneGeometry(HL * 2 + 14, HW * 2 + 12, 1, 1);
   pitchGeo.rotateX(-Math.PI / 2);
+  // Wet night pitch. Two roughness maps do different jobs: the mown one adds
+  // blade-level variation, the wetness one adds broad damp patches and worn
+  // goalmouths. metalness stays near zero — a wet pitch is glossy, not metal —
+  // and the low-roughness patches are what let the floodlights skate across it.
   const pitchMat = new THREE.MeshStandardMaterial({
     map: makePitchTexture(renderer),
     normalMap: makePitchNormal(),
     normalScale: new THREE.Vector2(0.6, 0.6),
-    roughnessMap: makePitchRoughness(),
-    roughness: 0.92,
+    roughnessMap: makePitchWetness(),
+    roughness: 1.0,
     metalness: 0.0,
     color: 0xffffff,
   });
@@ -332,6 +336,8 @@ export function buildStadium(scene, renderer) {
   stands.add(motes);
   const scoreboard = buildScoreboard();
   stands.add(scoreboard);
+  const tifo = buildTifo(crowdMat);
+  stands.add(tifo);
 
   // crowd: ~7k instanced spectators on the rake
   const crowdCount = 11500;
@@ -347,7 +353,8 @@ export function buildStadium(scene, renderer) {
   const lights = buildFloodlights(root);
 
   // ---------------------------------------------------------------- atmosphere
-  root.add(buildSky());
+  const sky = buildSky();
+  root.add(sky);
   const haze = buildHaze();
   root.add(haze);
 
@@ -361,6 +368,8 @@ export function buildStadium(scene, renderer) {
     goals,
     boards,
     stands,
+    tifo,
+    sky,
     lights,
     haze,
     goalsInfo: { gw, gh: PITCH.goalHeight },
@@ -596,14 +605,16 @@ function buildFloodlights(root) {
 }
 
 function buildSky() {
-  const geo = new THREE.SphereGeometry(420, 32, 20);
+  const geo = new THREE.SphereGeometry(420, 40, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color(0x03060f) },
-      mid: { value: new THREE.Color(0x0a1630) },
-      bottom: { value: new THREE.Color(0x102032) },
+      top: { value: new THREE.Color(0x01030a) },
+      mid: { value: new THREE.Color(0x081226) },
+      bottom: { value: new THREE.Color(0x16283e) },
+      glow: { value: new THREE.Color(0x2b4a6b) },
+      uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vPos;
@@ -613,23 +624,150 @@ function buildSky() {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 bottom;
+      uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 glow;
+      uniform float uTime;
       varying vec3 vPos;
+
+      // cheap value noise for the star twinkle
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
       void main() {
-        float h = normalize(vPos).y;
-        vec3 c = mix(bottom, mid, smoothstep(-0.1, 0.35, h));
-        c = mix(c, top, smoothstep(0.3, 0.95, h));
-        // subtle stars
         vec3 dir = normalize(vPos);
-        float star = step(0.9992, fract(sin(dot(dir.xy * 640.0, vec2(12.9898, 78.233))) * 43758.5453));
-        c += star * smoothstep(0.15, 0.7, h) * 0.9;
+        float h = dir.y;
+
+        vec3 c = mix(bottom, mid, smoothstep(-0.06, 0.30, h));
+        c = mix(c, top, smoothstep(0.22, 0.9, h));
+
+        // City glow along the horizon: the arena is in a city, and a totally
+        // black horizon reads as a void rather than a night sky.
+        float horizon = 1.0 - smoothstep(-0.02, 0.22, abs(h - 0.015));
+        c += glow * horizon * 0.30;
+
+        // Two star layers at different densities so the field does not look
+        // like one uniform noise pattern.
+        vec2 sp = vec2(atan(dir.z, dir.x), asin(clamp(h, -1.0, 1.0)));
+        float s1 = step(0.9986, hash(floor(sp * 220.0)));
+        float s2 = step(0.99975, hash(floor(sp * 90.0) + 17.0));
+        float twinkle = 0.72 + 0.28 * sin(uTime * 1.7 + hash(floor(sp * 220.0)) * 40.0);
+        float stars = (s1 * 0.85 + s2 * 1.5) * twinkle;
+        // stars only above the roof line
+        c += vec3(0.88, 0.93, 1.0) * stars * smoothstep(0.12, 0.45, h);
+
         gl_FragColor = vec4(c, 1.0);
       }
     `,
   });
   const sky = new THREE.Mesh(geo, mat);
   sky.frustumCulled = false;
+  sky.userData.update = (t) => { mat.uniforms.uTime.value = t; };
   return sky;
+}
+
+/**
+ * TIFO banners hanging over the back of each stand.
+ *
+ * Big cloth sheets with procedurally drawn club crests and slogans. They are what
+ * a real ultra section looks like from a broadcast camera, and they break up the
+ * regular grid of the crowd.
+ */
+function buildTifo(crowdMat) {
+  const group = new THREE.Group();
+  const HL = 52.5;
+  const HW = 34;
+
+  const slogans = ['NIGHT LEAGUE', 'ULTRAS', 'FC27', 'NORTE', 'CURVA SUD', 'FORZA'];
+  const cols = [0x38e8b0, 0x7c6cff, 0xff5a7a, 0xffd166];
+
+  const makeBannerTexture = (text, rgb) => {
+    const W = 512;
+    const H = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+
+    // cloth base with a subtle weave
+    ctx.fillStyle = '#0d1526';
+    ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.03})`;
+      ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+    }
+
+    // colour bar
+    ctx.fillStyle = rgb;
+    ctx.fillRect(0, 0, W, 26);
+    ctx.fillRect(0, H - 26, W, 26);
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(0, 26, W, H - 52);
+    ctx.globalAlpha = 1;
+
+    // slogan
+    ctx.fillStyle = '#f2f7ff';
+    ctx.font = 'bold 84px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, W / 2, H / 2);
+
+    // a few star motifs
+    ctx.fillStyle = rgb;
+    for (let i = 0; i < 5; i++) {
+      const x = 46 + i * 14;
+      ctx.beginPath();
+      ctx.arc(x, 13 + (i % 2) * 230, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
+
+  const placements = [
+    { x: 0, z: HW + 3.4, rotY: Math.PI, w: 21 },
+    { x: -27, z: HW + 3.4, rotY: Math.PI, w: 14 },
+    { x: 27, z: HW + 3.4, rotY: Math.PI, w: 14 },
+    { x: 0, z: -(HW + 3.4), rotY: 0, w: 21 },
+    { x: HL + 3.4, z: 0, rotY: -Math.PI / 2, w: 18 },
+    { x: -(HL + 3.4), z: 0, rotY: Math.PI / 2, w: 18 },
+  ];
+
+  placements.forEach((pl, i) => {
+    const text = slogans[i % slogans.length];
+    const rgb = '#' + new THREE.Color(cols[i % cols.length]).getHexString();
+    const tex = makeBannerTexture(text, rgb);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0,
+      side: THREE.DoubleSide,
+      // A banner is cloth catching stadium light, not a light source. The
+      // emissive map has to stay very low or it blows out into a solid bar.
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: tex,
+      emissiveIntensity: 0.16,
+    });
+    // subtle vertical drape: subdivide so it can sag
+    const h = pl.w * 0.30;
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(pl.w, h, 12, 4), mat);
+    // sag the middle rows down a little, like cloth hung from a rail
+    const pos = banner.geometry.attributes.position;
+    for (let v = 0; v < pos.count; v++) {
+      const y = pos.getY(v);
+      const x = pos.getX(v);
+      const sag = (1 - Math.abs(x) / (pl.w / 2)) * 0.22 * (1 - (y / (h / 2) + 1) / 2);
+      pos.setZ(v, sag);
+    }
+    banner.geometry.computeVertexNormals();
+    banner.position.set(pl.x, 6.2, pl.z);
+    banner.rotation.y = pl.rotY;
+    group.add(banner);
+    void crowdMat;
+  });
+
+  return group;
 }
 
 function buildHaze() {

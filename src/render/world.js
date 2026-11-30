@@ -210,6 +210,7 @@ export class World {
 
     // drift the volumetric shafts, motes and scoreboard pulse
     const atmosT = performance.now() * 0.001;
+    this.stadium.sky?.userData?.update?.(atmosT);
     this.stadium.shafts?.userData?.update?.(atmosT);
     this.stadium.motes?.userData?.update?.(atmosT);
     if (this.stadium.scoreboard) {
