@@ -197,8 +197,7 @@ function buildBowl(crowdMat) {
   // Wrap the seating in a continuous dark wall so the blank grey end-caps of the
   // rake are never visible from the pitch.
   const wallMat = new THREE.MeshStandardMaterial({
-    map: crowdMat.map,
-    color: 0x1a2236,
+    color: 0x0e1728,
     roughness: 0.95,
     metalness: 0.02,
     side: THREE.DoubleSide,
@@ -275,6 +274,7 @@ function buildCrowdInstance(count, palette) {
       uPalette: { value: palette },
     },
     side: THREE.DoubleSide,
+    transparent: true,
     vertexShader: /* glsl */ `
       attribute float aPhase;
       attribute float aTint;
@@ -282,10 +282,13 @@ function buildCrowdInstance(count, palette) {
       varying float vPhase;
       varying float vTint;
       varying float vLift;
+      varying vec2 vUv;
+      varying float vFade;
       uniform float uTime;
       void main() {
         vPhase = aPhase;
         vTint = aTint;
+        vUv = uv;
         // everyone bobs out of sync; the crowd reads as alive
         float bob = sin(uTime * aSpeed + aPhase * 6.2831) * 0.5 + 0.5;
         vLift = bob;
@@ -294,7 +297,10 @@ function buildCrowdInstance(count, palette) {
         // A raw ShaderMaterial does NOT apply the instance matrix on its own —
         // without this every spectator renders stacked at the world origin.
         vec4 world = instanceMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * modelViewMatrix * world;
+        // fade out with distance from the camera so the far tier softens
+        vec4 mv = modelViewMatrix * world;
+        vFade = 1.0 - smoothstep(90.0, 230.0, -mv.z);
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -302,6 +308,9 @@ function buildCrowdInstance(count, palette) {
       varying float vPhase;
       varying float vTint;
       varying float vLift;
+      varying vec2 vUv;
+      varying float vFade;
+
       void main() {
         int idx = int(clamp(vTint, 0.0, 7.0));
         vec3 c = uPalette[0];
@@ -312,13 +321,33 @@ function buildCrowdInstance(count, palette) {
         else if (idx == 5) c = uPalette[5];
         else if (idx == 6) c = uPalette[6];
         else c = uPalette[7];
+
+        // Body silhouette. A plain quad reads as confetti from the broadcast
+        // camera and as a bare rectangle up close; carving a head, torso and
+        // shoulders out of it costs almost nothing and makes the stand look
+        // like people.
+        float x = vUv.x * 2.0 - 1.0;   // -1..1 across the seat
+        float y = vUv.y;               //  0..1 up the figure
+        float body = step(abs(x), 0.74) * step(0.02, y) * step(y, 0.70);
+        // shoulders taper in slightly at the bottom
+        body *= step(abs(x) * (0.92 + y * 0.18), 0.80);
+        // head
+        float head = 1.0 - step(0.30, length(vec2(x, (y - 0.845) * 1.28)));
+        float mask = max(body, head);
+        // soft edge so the silhouette is not aliased at distance
+        if (mask < 0.5) discard;
+
         // Ambient occlusion between rows: dark at the base, brighter near the
         // shoulders. Without this the crowd reads as a flat field of confetti.
         float ao = smoothstep(0.0, 0.9, vLift);
-        c *= 0.78 + ao * 0.66;
+        c *= 0.62 + ao * 0.42;
+        // head gets a touch more light than the torso
+        c *= mix(1.0, 1.18, head);
         // occasional phone flash in the stands
         c += vec3(0.9, 0.95, 1.0) * step(0.9965, fract(vPhase * 31.7));
-        gl_FragColor = vec4(c, 1.0);
+
+        // fade the very back rows so the stand does not end in a hard edge
+        gl_FragColor = vec4(c, vFade);
       }
     `,
   });
@@ -349,15 +378,20 @@ function populateCrowd(mesh, side, rows, perRow, rand) {
 
   const halfLen = side === 'n' || side === 's' ? HL + 22 : HW + 22;
 
+  // The rake deck spans from BANK_START to BANK_START + BANK_DEPTH and rises to
+  // BANK_RISE. Derive both out and up from one parameter so the spectators stay
+  // ON the deck. Using (r+1)/rows here pushed the back row 1.8m past the top of
+  // the rake, so the crowd floated above the roofline.
+  const railInset = 0.9;
   for (let r = 0; r < rows; r++) {
-    const t = (r + 1) / rows;
-    const out = BANK_START + t * BANK_DEPTH;
-    const up = 0.9 + t * (BANK_RISE - 0.9);
+    const t = r / Math.max(1, rows - 1);
+    const out = BANK_START + railInset + t * (BANK_DEPTH - railInset - 0.6);
+    const up = 0.85 + ((out - BANK_START) / BANK_DEPTH) * BANK_RISE;
 
     // leave aisles every ~14 seats
     for (let c = 0; c < perRow; c++) {
       if (i >= mesh.count) break;
-      if (c % 24 === 0) continue; // aisle gap
+      if (c % 30 === 0) continue; // aisle gap
 
       const along = -halfLen + (c / (perRow - 1)) * halfLen * 2;
       const jitterA = (rand() - 0.5) * 0.35;

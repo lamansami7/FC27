@@ -14,7 +14,6 @@ import {
   buildCrowdInstance,
   buildPylons,
   buildExterior,
-  buildCornerWedges,
   buildRoof,
   populateCrowd,
   randAt,
@@ -66,15 +65,17 @@ function arc(cx, cz, radius, start, end, segments = 64) {
 function placeCrowd(mesh, rows, total, rand) {
   const HL = PITCH.halfL;
   const HW = PITCH.halfW;
-  const start = 3.4;
+  // Must match BANK_START / BANK_DEPTH / BANK_RISE in bowl.js, or the crowd
+  // floats off the rake and leaves bald patches at the front and back.
+  const start = 2.6;
   const depth = 27;
   const rise = 21.0;
 
   // Ends get a proportional share of the seats: their stand is shorter, so
   // they need fewer per row, but they still fill the whole rake.
   const specs = [
-    { key: 'n', half: HL + 22, share: 0.3 },
-    { key: 's', half: HL + 22, share: 0.3 },
+    { key: 'n', half: HL + 21, share: 0.3 },
+    { key: 's', half: HL + 21, share: 0.3 },
     { key: 'e', half: HW + 22, share: 0.2 },
     { key: 'w', half: HW + 22, share: 0.2 },
   ];
@@ -321,12 +322,13 @@ export function buildStadium(scene, renderer) {
   ];
   for (const c of crowdColors) crowdPalette.push(new THREE.Color(c));
 
-  // Tint must stay dark: the crowd texture already carries the colour, and a
-  // light tint multiplied over it turns every stand surface into pale concrete.
+  // The deck itself is seating, not people — the instanced sprites are the
+  // crowd. Using the crowd texture on the deck too made the gaps between
+  // spectators read as colourful static up close, and washed out to grey at
+  // distance. A plain dark seat colour sits behind the figures far better.
   const crowdMat = new THREE.MeshStandardMaterial({
-    map: makeCrowdTexture(renderer),
-    color: 0x30384d,
-    roughness: 0.94,
+    color: 0x1d2536,
+    roughness: 0.96,
     metalness: 0.02,
     side: THREE.DoubleSide,
   });
@@ -335,7 +337,6 @@ export function buildStadium(scene, renderer) {
   stands.add(buildRoof());
   stands.add(buildPylons());
   stands.add(buildExterior());
-  stands.add(buildCornerWedges(crowdMat));
 
   // ---------------------------------------------------------- atmosphere
   // Volumetric light shafts, drifting motes and the centre-hung scoreboard.
@@ -350,7 +351,7 @@ export function buildStadium(scene, renderer) {
   stands.add(tifo);
 
   // crowd: ~7k instanced spectators on the rake
-  const crowdCount = 11500;
+  const crowdCount = 22000;
   const crowd = buildCrowdInstance(crowdCount, crowdPalette);
   const rand = randAt(20271129);
   const rows = 34;
@@ -688,7 +689,7 @@ function buildTifo(crowdMat) {
   const slogans = ['NIGHT LEAGUE', 'ULTRAS', 'FC27', 'NORTE', 'CURVA SUD', 'FORZA'];
   const cols = [0x38e8b0, 0x7c6cff, 0xff5a7a, 0xffd166];
 
-  const makeBannerTexture = (text, rgb) => {
+  const makeBannerTexture = (text, rgb, mirrored = false) => {
     const W = 512;
     const H = 256;
     const c = document.createElement('canvas');
@@ -731,6 +732,10 @@ function buildTifo(crowdMat) {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
+    // The +x and -z stands face away from the pitch, so a DoubleSide banner there
+    // shows its mirrored back and the slogan reads backwards from the camera.
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.x = mirrored ? -1 : 1;
     return tex;
   };
 
@@ -746,7 +751,8 @@ function buildTifo(crowdMat) {
   placements.forEach((pl, i) => {
     const text = slogans[i % slogans.length];
     const rgb = '#' + new THREE.Color(cols[i % cols.length]).getHexString();
-    const tex = makeBannerTexture(text, rgb);
+    const mirrored = pl.rotY < 0;
+    const tex = makeBannerTexture(text, rgb, mirrored);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: 0xffffff,
@@ -760,7 +766,7 @@ function buildTifo(crowdMat) {
       emissiveIntensity: 0.16,
     });
     // subtle vertical drape: subdivide so it can sag
-    const h = pl.w * 0.30;
+    const h = pl.w * 0.20;
     const banner = new THREE.Mesh(new THREE.PlaneGeometry(pl.w, h, 12, 4), mat);
     // sag the middle rows down a little, like cloth hung from a rail
     const pos = banner.geometry.attributes.position;
@@ -771,7 +777,7 @@ function buildTifo(crowdMat) {
       pos.setZ(v, sag);
     }
     banner.geometry.computeVertexNormals();
-    banner.position.set(pl.x, 6.2, pl.z);
+    banner.position.set(pl.x, 4.6, pl.z);
     banner.rotation.y = pl.rotY;
     group.add(banner);
     void crowdMat;

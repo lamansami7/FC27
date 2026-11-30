@@ -141,11 +141,14 @@ export function buildScoreboard() {
     roughness: 0.55,
     metalness: 0.6,
   });
-  const screenMat = new THREE.MeshBasicMaterial({ color: 0x0a1a18 });
+  // Screens are single-sided and face outward. DoubleSide plus a transparent
+  // frame made the whole board look hollow from the aerial intro camera: you
+  // could see straight through into the far screen's back.
+  const screenMat = new THREE.MeshBasicMaterial({ color: 0x0a1a18, side: THREE.FrontSide });
 
-  // four screens in a cube, hung from the roof
   const size = 15;
-  const box = new THREE.Mesh(new THREE.BoxGeometry(size, size * 0.62, size), body);
+  const H = size * 0.62;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(size, H, size), body);
   group.add(box);
 
   const faces = [
@@ -160,15 +163,26 @@ export function buildScoreboard() {
     screen.rotation.set(...f.rot);
     group.add(screen);
 
-    // neon frame
-    const frame = new THREE.Mesh(
-      new THREE.PlaneGeometry(size * 0.95, size * 0.57),
-      new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 }),
-    );
-    frame.position.set(...f.pos);
-    frame.rotation.set(...f.rot);
-    frame.scale.setScalar(1.02);
-    group.add(frame);
+    // Neon bezel drawn as four thin bars around the screen edge.
+    const bezelMat = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 });
+    const W = size * 0.94;
+    const HH = size * 0.56;
+    const right = new THREE.Vector3(...f.rot).lengthSq() >= 0;
+    void right;
+    for (const [bw, bh, bx, by] of [
+      [W, 0.1, 0, HH / 2],
+      [W, 0.1, 0, -HH / 2],
+      [0.1, HH, -W / 2, 0],
+      [0.1, HH, W / 2, 0],
+    ]) {
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), bezelMat);
+      bar.position.set(...f.pos);
+      bar.rotation.set(...f.rot);
+      // offset the bar within the face's own plane
+      bar.translateX(bx);
+      bar.translateY(by);
+      group.add(bar);
+    }
   }
 
   // suspension cables
