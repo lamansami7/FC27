@@ -13,6 +13,8 @@ import {
   buildBowl,
   buildCrowdInstance,
   buildPylons,
+  buildExterior,
+  buildCornerWedges,
   buildRoof,
   populateCrowd,
   randAt,
@@ -158,7 +160,13 @@ export function buildStadium(scene, renderer) {
   // Outer apron: four strips forming a ring around the pitch, so the lit surface
   // has a hard edge instead of bleeding into pale grey. Built as strips rather
   // than one big plane underneath, which z-fights and swallows the grass.
-  const apronMat = new THREE.MeshStandardMaterial({ color: 0x03060d, roughness: 1, metalness: 0 });
+  // Dark rubberised surround. Not pure black: from the intro's aerial angle a
+  // true-black apron reads as a hole in the world.
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: 0x0b1420,
+    roughness: 0.82,
+    metalness: 0.12,
+  });
   const pitchW = HL * 2 + 14;
   const pitchD = HW * 2 + 12;
   const outerW = pitchW + 34;
@@ -326,6 +334,8 @@ export function buildStadium(scene, renderer) {
   stands.add(buildBowl(crowdMat));
   stands.add(buildRoof());
   stands.add(buildPylons());
+  stands.add(buildExterior());
+  stands.add(buildCornerWedges(crowdMat));
 
   // ---------------------------------------------------------- atmosphere
   // Volumetric light shafts, drifting motes and the centre-hung scoreboard.

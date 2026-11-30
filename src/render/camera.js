@@ -177,8 +177,16 @@ export class MatchCamera {
       this.introOrbit += dt * 0.32;
       const t = clamp(this.introT / 4.2, 0, 1);
       const ease = 1 - Math.pow(1 - t, 3);
-      const radius = lerp(86, 44, ease);
-      const height = lerp(11, preset.height, ease);
+      // Aerial approach: start high and well outside the building, arc in over
+      // the roof, then settle into the match rig.
+      //
+      // The old sweep began at radius 86 / height 11 — inside the concourse,
+      // below the seating deck, looking at the back of the stands. It has to
+      // clear the roof (23.5m) until it is inside the bowl footprint, so the
+      // height falls on a sharper ease than the radius does.
+      const radius = lerp(198, 44, ease);
+      const heightEase = Math.pow(ease, 1.65);
+      const height = lerp(96, preset.height, heightEase);
       const target = this._v.set(
         Math.sin(this.introOrbit) * radius,
         height,

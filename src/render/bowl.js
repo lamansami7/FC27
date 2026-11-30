@@ -558,5 +558,153 @@ function buildPylons() {
   return group;
 }
 
-export { buildBowl, buildCrowdInstance, populateCrowd, buildRoof, buildPylons, randAt };
+
+/**
+ * The outside of the stadium.
+ *
+ * Everything above the ground plane was built for the inside: raked decks, a
+ * roof, pylons. Seen from any wide or aerial camera the whole thing read as a
+ * black slab floating in space, with the roof columns hanging in mid-air below
+ * it. This closes the volume: a concourse facade running right round the bowl,
+ * a lit band at roof height and columns that actually reach the ground.
+ */
+function buildExterior() {
+  const group = new THREE.Group();
+  const HL = 52.5;
+  const HW = 34;
+
+  // Footprint sits just outside the back of the seating rake.
+  const halfX = HL + BANK_START + BANK_DEPTH + 3;
+  const halfZ = HW + BANK_START + BANK_DEPTH + 3;
+  const H = ROOF_HEIGHT; // facade rises to the roof line
+
+  const facadeMat = new THREE.MeshStandardMaterial({
+    color: 0x0a101d,
+    roughness: 0.88,
+    metalness: 0.22,
+    side: THREE.DoubleSide,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0e1c2e,
+    roughness: 0.28,
+    metalness: 0.65,
+    emissive: 0x16324f,
+    emissiveIntensity: 0.5,
+  });
+
+  // Four facade walls, each with a band of lit glazing at concourse level so the
+  // exterior is not a black cube at night.
+  const walls = [
+    { w: halfX * 2, pos: [0, H / 2, halfZ], rotY: 0 },
+    { w: halfX * 2, pos: [0, H / 2, -halfZ], rotY: 0 },
+    { w: halfZ * 2, pos: [halfX, H / 2, 0], rotY: Math.PI / 2 },
+    { w: halfZ * 2, pos: [-halfX, H / 2, 0], rotY: Math.PI / 2 },
+  ];
+  for (const wl of walls) {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(wl.w, H), facadeMat);
+    wall.position.set(...wl.pos);
+    wall.rotation.y = wl.rotY;
+    group.add(wall);
+
+    // glazing band
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(wl.w * 0.94, 3.2), glassMat);
+    glass.position.set(wl.pos[0], 7.4, wl.pos[2]);
+    glass.rotation.y = wl.rotY;
+    const n = Math.abs(wl.pos[2]) > 1 ? Math.sign(wl.pos[2]) : 0;
+    if (n) glass.position.z -= n * 0.15;
+    else glass.position.x -= Math.sign(wl.pos[0]) * 0.15;
+    group.add(glass);
+
+    // neon line under the roof, matching the trim inside
+    const trim = new THREE.Mesh(
+      new THREE.PlaneGeometry(wl.w, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.6 }),
+    );
+    trim.position.set(wl.pos[0], H - 1.2, wl.pos[2]);
+    trim.rotation.y = wl.rotY;
+    if (n) trim.position.z -= n * 0.15;
+    else trim.position.x -= Math.sign(wl.pos[0]) * 0.15;
+    group.add(trim);
+  }
+
+  // Corner returns so the four walls meet cleanly.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, H + 1.2, 1.4),
+        facadeMat,
+      );
+      post.position.set(sx * halfX, (H + 1.2) / 2, sz * halfZ);
+      group.add(post);
+    }
+  }
+
+  // Ground slab so there is no void under the building.
+  const slab = new THREE.Mesh(
+    new THREE.PlaneGeometry(halfX * 2.6, halfZ * 2.6),
+    new THREE.MeshStandardMaterial({ color: 0x0e1725, roughness: 0.9, metalness: 0.1 }),
+  );
+  slab.rotation.x = -Math.PI / 2;
+  slab.position.y = -0.4;
+  group.add(slab);
+
+  return group;
+}
+
+
+/**
+ * Corner wedges: the four gaps between the side decks and the end decks.
+ *
+ * The rake is built as four independent decks, and because the ends are shorter
+ * than the sides, the inner corner of each intersection is cut away. From ground
+ * level the perimeter wall hides it, but from the aerial intro camera those four
+ * notches are glaring black holes right where the crowd should be densest.
+ *
+ * Each wedge is a filled triangle fanned from the corner point along the rake,
+ * so it continues the seating slope rather than sitting flat.
+ */
+function buildCornerWedges(crowdMat) {
+  const group = new THREE.Group();
+  const HL = 52.5;
+  const HW = 34;
+
+  // The deck inner edges, matching buildBowl's side positions.
+  const innerX = HL + BANK_START;
+  const innerZ = HW + BANK_START;
+  const OUT = BANK_DEPTH; // run of the rake
+  const RISE = BANK_RISE;
+
+  const concrete = new THREE.MeshStandardMaterial({
+    color: 0x161d30,
+    roughness: 0.95,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+
+  // A wedge quad: from the corner of the inner edge, out along both axes to the
+  // back of the rake, following the same slope.
+  const makeWedge = (sx, sz) => {
+    // Four corners of the wedge in world space:
+    //  A: inner corner (on the pitch side)
+    //  B: out along x only
+    //  C: out along z only
+    const A = [sx * innerX, 0.8, sz * innerZ];
+    const B = [sx * (innerX + OUT), RISE, sz * innerZ];
+    const C = [sx * innerX, RISE, sz * (innerZ + OUT)];
+    const pos = new Float32Array([...A, ...B, ...C]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, [concrete, crowdMat]);
+  };
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      group.add(makeWedge(sx, sz));
+    }
+  }
+  return group;
+}
+
+export { buildBowl, buildCrowdInstance, populateCrowd, buildRoof, buildPylons, buildExterior, buildCornerWedges, randAt };
 export const BANK = { BANK_START, BANK_DEPTH, BANK_RISE, ROOF_HEIGHT };
