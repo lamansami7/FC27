@@ -204,6 +204,32 @@ export function makeBallTexture() {
 }
 
 /** Net texture with transparency (alpha from a weave pattern). */
+/**
+ * Hard-edged spark: a bright core with a short falloff.
+ *
+ * makeGlowTexture is very soft, which is right for haze and light pools but
+ * turns a 70-particle goal burst into a cloud of soft blobs. Sparks need a tight
+ * bright centre so they read as individual points of light.
+ */
+export function makeSparkTexture() {
+  return cached('spark', () => {
+    const S = 64;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.22, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    const tex = new THREE.CanvasTexture(c);
+    return tex;
+  });
+}
+
 export function makeNetTexture() {
   return cached('net', () => {
     const S = 256;

@@ -416,15 +416,22 @@ function buildGoal(s) {
 
   // net (back, sides, roof)
   const netTex = makeNetTexture();
+  netTex.wrapS = netTex.wrapT = THREE.RepeatWrapping;
+  netTex.repeat.set(gw / 1.1, gh / 1.1);
   const netMat = new THREE.MeshStandardMaterial({
     map: netTex,
     alphaMap: netTex,
     transparent: true,
-    opacity: 0.55,
+    // A goal net at night is lit by the floodlights and reads clearly against
+    // the dark stand behind it. At 0.55 with depthWrite off it vanished
+    // entirely and the goal looked like a bare frame.
+    opacity: 0.92,
     side: THREE.DoubleSide,
-    color: 0xdff4ff,
+    color: 0xe8f6ff,
     depthWrite: false,
-    roughness: 1,
+    roughness: 0.9,
+    emissive: 0x8fc8e8,
+    emissiveIntensity: 0.18,
   });
 
   // Nets are subdivided so the goal mesh can be rippled on impact. Kept in a
