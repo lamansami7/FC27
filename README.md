@@ -25,8 +25,11 @@ rather than a top-down sim.
 | Move | `W A S D` / arrows | — | Left stick | Drag anywhere |
 | Sprint | `Shift` | — | `RT` | Sprint button |
 | Pass | `Space` | Right click | `A` / cross | Pass button |
+| Through ball | `V` | — | `Y` / triangle | — |
 | Shoot | `J` or `X` (hold to charge) | Left click (hold) | `X` / square | Shoot button |
+| Finesse shot | `B` | — | — | — |
 | Tackle | `K` or `Z` | — | `B` / circle | — |
+| Substitute | `T` | — | — | — |
 | Switch player | `Q` or `Tab` | — | `LB` | Switch button |
 | Camera | `C` | — | — | Toolbar |
 | Pause | `Esc` / `P` | — | `Start` | Toolbar |
@@ -43,6 +46,10 @@ the other side of the keeper.
 scoreboard fills; release to strike. A tap is a placed side-foot, a full charge
 is a drive.
 
+**Through balls and finesse.** `V` rolls a pass into the grass ahead of the
+striker instead of at his feet, so he can run onto it. `B` curls a slower shot
+around the keeper and into the far corner — use it when the near post is closed.
+
 ---
 
 ## Game modes
@@ -53,6 +60,28 @@ is a drive.
   Points carry across sessions. Finish top to lift the title.
 - **Practice** — open pitch with no pressure, for learning the controls.
 
+## The rules
+
+This is a full football match, not a kickabout:
+
+- **Fouls** — mistimed tackles and shoulder charges are judged on recklessness,
+  aggression and fatigue. The referee can play an advantage if the victim keeps
+  the ball.
+- **Free kicks** — the ball is placed, the wall retreats and the defence has to
+  hold its line.
+- **Penalties** — a foul inside the box gives a one-on-one from the spot, with
+  every other player frozen outside the area.
+- **Cards** — yellows and reds, straight reds for denying a clear goalscoring
+  opportunity, and a second yellow sends a player off. Sent-off players leave
+  the pitch and their team plays a man short.
+- **Offside** — policed in the attacking third only, with a boot's width of
+  tolerance. A goal scored by a player who was offside when the ball was played
+  is disallowed.
+- **Substitutions** — three per match. The manager uses the bench at half-time
+  and whenever a starter's stamina drops, and `T` makes one yourself.
+- **Stoppage time** — each half runs to 45 minutes plus the time added for
+  goals, cards and injuries. The scoreboard shows the real clock.
+
 ## Camera modes
 
 Four rigs, cycled with `C`:
@@ -62,16 +91,15 @@ Four rigs, cycled with `C`:
 - **Dynamic** — lower and closer, follows the ball into the box.
 - **Behind Player** — over-the-shoulder, trailing your controlled player.
 
-Each rig is aspect-aware: portrait phones get a wider lens and pull back so the
-pitch still frames properly.
+Each rig is aspect-aware. Landscape uses a long lens from the apron behind the
+touchline; portrait gets a wider vertical lens, drops a little and sits over the
+pitch instead, because from the apron the near stand wrapped around the edges of
+a narrow frame as a blank grey wall.
 
-The side rigs sit in the apron between the touchline and the first row. That is
-the only position outside the bowl that is neither inside the seating deck nor
-clipping the perimeter wall — parking them further back puts the camera inside
-the near stand, and the near slope fills both edges of the frame.
-
-The match opens on an aerial approach: the camera starts high and outside the
-building, arcs in over the roof and settles into the match rig.
+The match opens on a crane shot: the camera starts low by the corner flag and
+rises to the broadcast box, inside the bowl the whole way, so the pitch and the
+players are in frame from the first second. Goals cut to a slow orbit around the
+scorer before returning to the match rig.
 
 ## Presentation
 
@@ -87,16 +115,32 @@ building, arcs in over the roof and settles into the match rig.
   banners in the front rows, continuous perimeter wall.
 - Centre-hung four-sided scoreboard, volumetric floodlight shafts, drifting motes.
 - A full exterior: concourse facade with lit glazing, corner returns and ground
-  slab, so the building holds up from the aerial intro camera.
+  slab, so the building holds up from outside the bowl.
+- Corner flags that wave, two dugouts with seated substitutes on the far
+  touchline, and a painted FC27 centre-circle crest.
+- The crowd is not a loop: excitement rises with ball speed and set pieces, and
+  the stand bounces harder, bobs faster and lights more phone flashes on a goal.
+- Night rain: GPU-wrapped streaks over the whole bowl, off on the low preset.
+- A referee in black runs the diagonal, follows the ball and holds up a yellow
+  or red card for the camera.
 
 **Players**
 
 - Articulated: hips, knees, ankles, shoulders, elbows, with a proper stride cycle,
   kick follow-through, slide tackling, keeper dives and goal celebrations.
+- The legs are driven by **two-bone inverse kinematics**: the rig decides where
+  the ankle has to be, then solves the thigh and shin backwards. Stride length
+  and cadence come from ground speed, so a planted foot covers exactly the ground
+  the body covers — no skating, and the boots stay on the grass.
 - Lathed body profiles — a torso that tapers shoulders to waist, deltoids, a
-  pelvis tying the legs in, calf muscles below the knee, shaped boots and a face.
+  pelvis tying the legs in, calf muscles below the knee, shaped boots and a face
+  with eyes, brows, nose, mouth, ears and five hair variants.
 - Kit patterns are thin shells generated from the same profile as the torso, so
-  stripes, hoops, sashes and pinstripes sit on the surface.
+  stripes, hoops, sashes and pinstripes sit on the surface. Sashes are built as
+  a conforming band that follows the elliptical chest instead of a floating ring.
+- Shirt numbers are canvas decals projected onto the curved back, rebuilt when a
+  substitute takes the pitch. Captains wear an armband; keepers wear gloves.
+- The head tracks the ball, and every player casts a contact shadow.
 
 **Ball and pitch**
 
@@ -144,12 +188,15 @@ src/
     teams.js       12 fictional clubs, formations, squad generation
     ai.js          pass selection, shooting, off-ball movement, keeper
     keeper.js      save resolution (one duel per shot id)
+    rules.js       offside, fouls, cards, last man, substitution picks
     match.js       state machine, possession, kick resolution, events
   render/
-    world.js       renderer, scene, resize, quality ladder
-    stadium.js     pitch, stands, roof, goals, lighting rig
+    world.js       renderer, scene, resize, quality ladder, event → effects
+    stadium.js     pitch, stands, roof, goals, lighting rig, flags, dugouts
     players.js     articulated player and ball models
-    camera.js      four camera rigs, shake, intro, screen→pitch mapping
+    gait.js        pure two-bone IK, stride/cadence, kick trajectory
+    referee.js     the official: positioning and cards
+    camera.js      four camera rigs, shake, intro, goal orbit, screen→pitch mapping
     materials.js   procedural grass, crowd, net and glow textures
     effects.js     particles, rings, beams, confetti
     postfx.js      bloom composer
@@ -182,8 +229,8 @@ npm test            # headless simulation: balance, NaN, stuck states
 npm run test:visual # screenshots into test/shots/
 ```
 
-`npm test` plays nine AI-vs-AI matches across three difficulties plus three
-scripted human matches, and asserts:
+`npm test` runs three suites. The simulation test plays nine AI-vs-AI matches
+across three difficulties plus three scripted human matches, and asserts:
 
 - no NaN positions, ever
 - players and ball stay inside the arena
@@ -191,6 +238,14 @@ scripted human matches, and asserts:
 - possession is a sane percentage
 - the scripted human can actually shoot and pass
 - aggregate scoring stays in a football-like range
+
+`gait.test.mjs` checks the leg solver headlessly: the IK reaches every reachable
+ankle target, knees never bend backwards, the stance covers exactly the body's
+travel at walking and jogging pace, the stride never exceeds the leg's reach, the
+kick passes through the ball at the right height and the idle pose stays subtle.
+
+`rules.test.mjs` covers the referee: the offside line and tolerance, penalty
+areas for both teams, foul gates, last-man reds, and substitution selection.
 
 The visual test drives a real browser and takes screenshots of the menu and all
 four camera modes.

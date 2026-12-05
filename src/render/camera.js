@@ -62,9 +62,14 @@ export class MatchCamera {
   constructor(camera, scene) {
     this.camera = camera;
     this.mode = 'broadcast';
+    this.baseFov = PRESETS.broadcast.fov;
     this.cur = new THREE.Vector3(0, 26, 42);
     this.curLook = new THREE.Vector3(0, 0, 0);
     this.goalZoom = 0;
+    /** the scorer, orbited by the celebration camera */
+    this.goalFocus = null;
+    this.goalT = 0;
+    this.goalOrbit = 0;
     /** trauma-based shake: squared in the shaker for a punchy falloff */
     this.trauma = 0;
     this.shakeTime = 0;
@@ -102,6 +107,13 @@ export class MatchCamera {
     this.introActive = true;
     this.introT = 0;
     this.introOrbit = -Math.PI * 0.85;
+    // The old sweep started outside the bowl and flew in over the roof: the
+    // opaque shell filled the frame with black wall for the first seconds.
+    // Start low by the corner flag instead, inside the bowl, and crane up.
+    this.camera.position.set(30, 2.6, 26);
+    this.cur.set(30, 2.6, 26);
+    this.curLook.set(4, 1.2, -6);
+    this.camera.lookAt(this.curLook);
   }
 
   /** Add screen shake. `amount` is added to the trauma meter (0..1). */
@@ -109,8 +121,21 @@ export class MatchCamera {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
-  celebrate(seconds = 3) {
+  /**
+   * Celebration rig: push in and slowly orbit the scorer while the goal is
+   * being replayed in the crowd's heads. `focus` is optional so a goal without
+   * a recorded scorer still tightens the lens.
+   */
+  celebrate(seconds = 3, focus = null) {
     this.goalZoom = Math.max(this.goalZoom, seconds);
+    if (focus) {
+      this.goalFocus = focus;
+      this.goalT = 0;
+      this.goalOrbit = Math.atan2(
+        this.camera.position.x - focus.x,
+        this.camera.position.z - focus.z,
+      );
+    }
   }
 
   /**
@@ -155,8 +180,12 @@ export class MatchCamera {
   applyFov() {
     const p = this.preset;
     let fov = p.fov;
-    // portrait screens need a wider lens to keep the pitch framed
-    if (this.aspect < 1) fov = Math.min(80, fov * (1 + (1 - this.aspect) * 0.95));
+    // Portrait screens need a much wider vertical lens: at 16° horizontal the
+    // frame is a keyhole of far stand and almost no pitch. The dynamic lens in
+    // update() must modulate this base, not the raw preset, or it silently
+    // undoes the portrait widening every frame.
+    if (this.aspect < 1) fov = Math.min(80, fov * (1 + (1 - this.aspect) * 0.55));
+    this.baseFov = fov;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
   }
@@ -174,26 +203,25 @@ export class MatchCamera {
     // ---------------------------------------------------------- intro sweep
     if (this.introActive) {
       this.introT += dt;
-      this.introOrbit += dt * 0.32;
-      const t = clamp(this.introT / 4.2, 0, 1);
+      const t = clamp(this.introT / 3.6, 0, 1);
       const ease = 1 - Math.pow(1 - t, 3);
-      // Aerial approach: start high and well outside the building, arc in over
-      // the roof, then settle into the match rig.
-      //
-      // The old sweep began at radius 86 / height 11 — inside the concourse,
-      // below the seating deck, looking at the back of the stands. It has to
-      // clear the roof (23.5m) until it is inside the bowl footprint, so the
-      // height falls on a sharper ease than the radius does.
-      const radius = lerp(198, 44, ease);
-      const heightEase = Math.pow(ease, 1.65);
-      const height = lerp(96, preset.height, heightEase);
-      const target = this._v.set(
-        Math.sin(this.introOrbit) * radius,
-        height,
-        Math.cos(this.introOrbit) * radius * 0.85,
+      // Crane shot from the near corner flag up to the broadcast box. Every
+      // waypoint is inside the bowl and above the boards, so the pitch is in
+      // frame from the first frame to the last.
+      const startX = 30;
+      const startY = 2.6;
+      const startZ = 26;
+      const endX = clamp((ball?.x ?? 0) * 0.4, -16, 16);
+      const endZ = this.aspect < 1 ? PITCH.halfW - 5.5 : PITCH.halfW + 1.1;
+      this.camera.position.set(
+        lerp(startX, endX, ease),
+        lerp(startY, preset.height, ease) + Math.sin(ease * Math.PI) * 4.2,
+        lerp(startZ, endZ, ease),
       );
-      this.camera.position.lerp(target, 1 - Math.exp(-3.2 * dt));
-      this.curLook.lerp(this._v.set(0, 1.4, 0), 1 - Math.exp(-4 * dt));
+      this.curLook.lerp(
+        this._v.set(lerp(4, 0, ease), 1.2, lerp(-6, -12, ease)),
+        1 - Math.exp(-5 * dt),
+      );
       this.camera.lookAt(this.curLook);
       if (t >= 1) {
         this.introActive = false;
@@ -201,6 +229,33 @@ export class MatchCamera {
       }
       return;
     }
+
+    // ----------------------------------------------------- goal celebration
+    if (this.goalFocus && match.state === 'goal') {
+      const f = this.goalFocus;
+      this.goalT += dt;
+      const a = this.goalOrbit + this.goalT * 0.5;
+      const px = clamp(f.x + Math.sin(a) * 7.4, -PITCH.halfL - 2, PITCH.halfL + 2);
+      const pz = clamp(f.z + Math.cos(a) * 7.4, -PITCH.halfW - 1.4, PITCH.halfW + 1.4);
+      const py = 2.9 + Math.sin(this.goalT * 0.8) * 0.3;
+      const k = 1 - Math.exp(-3.4 * dt);
+      this.camera.position.x += (px - this.camera.position.x) * k;
+      this.camera.position.y += (py - this.camera.position.y) * k;
+      this.camera.position.z += (pz - this.camera.position.z) * k;
+      this.curLook.x += (f.x - this.curLook.x) * (1 - Math.exp(-6 * dt));
+      this.curLook.y += (1.2 - this.curLook.y) * (1 - Math.exp(-6 * dt));
+      this.curLook.z += (f.z - this.curLook.z) * (1 - Math.exp(-6 * dt));
+      this.camera.lookAt(this.curLook);
+      // keep the side rig's smoothed position in sync so nothing snaps on exit
+      this.cur.copy(this.camera.position);
+      const fov = Math.max(24, this.baseFov - 7);
+      if (Math.abs(this.camera.fov - fov) > 0.05) {
+        this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-3 * dt));
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+    if (match.state !== 'goal') this.goalFocus = null;
 
     // ------------------------------------------------------- framing target
     // Blend the ball and the user's player so the player is never off-screen.
@@ -215,6 +270,7 @@ export class MatchCamera {
 
     // portrait screens pull back a little further
     const zoomOut = this.aspect < 1 ? 1 + (1 - this.aspect) * 0.5 : 1;
+    const portrait = this.aspect < 1;
 
     const back = preset.back * zoomOut;
     // Celebration: keep the rig exactly where it is and tighten the lens. Moving
@@ -263,13 +319,24 @@ export class MatchCamera {
       // clips the wall. The gap between the touchline and the front row is the
       // only place outside the bowl, so the rig lives there and takes its
       // height from the preset alone.
-      desiredZ = PITCH.halfW + 1.1;
-      desiredY = preset.height;
+      // Portrait sits over the pitch rather than in the apron: at a 25°
+      // horizontal FOV the near stand 2m behind the rig wrapped around the
+      // frame edges as a blank grey wall. Above the pitch it is out of frame.
+      desiredZ = portrait ? PITCH.halfW - 5.5 : PITCH.halfW + 1.1;
+      // Portrait: drop the rig a little and aim closer to the near half. With
+      // a tall narrow frame, a look target 16m past the ball puts the far stand
+      // in the middle of the screen and the pitch in a strip at the bottom.
+      desiredY = portrait ? preset.height * 0.88 : preset.height;
       lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
       // look across to the far side of the pitch, not straight at the ball —
       // that is what puts the opposite stand, its crowd and the roof in frame
-      lookZ = clamp(fz * 0.5 - 16, -PITCH.halfW, PITCH.halfW);
-      lookY = preset.lookUp ?? 3;
+      // Portrait aims at the ball, a few metres beyond it so the action sits a
+      // touch below centre. Landscape keeps the wide "look across the pitch"
+      // framing that shows the opposite stand.
+      lookZ = portrait
+        ? clamp(fz - 5, -PITCH.halfW, PITCH.halfW)
+        : clamp(fz * 0.5 - 16, -PITCH.halfW, PITCH.halfW);
+      lookY = (preset.lookUp ?? 3) * (portrait ? 0.8 : 1);
     }
 
     const k = 1 - Math.exp(-preset.smoothing * dt);
@@ -302,7 +369,7 @@ export class MatchCamera {
 
     // ------------------------------------------------- dynamic lens (speed)
     const targetFov =
-      this.preset.fov +
+      this.baseFov +
       clamp(ball.speed / 42, 0, 1) * 2.5 -
       (goalTighten || 0) * 9;
     if (Math.abs(this.camera.fov - targetFov) > 0.08) {

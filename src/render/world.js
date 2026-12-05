@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { buildStadium } from './stadium.js';
 import { BallModel, PlayerModel } from './players.js';
+import { Referee } from './referee.js';
+import { buildRain } from './atmosphere.js';
 import { Effects } from './effects.js';
 import { MatchCamera } from './camera.js';
 import { PostFX } from './postfx.js';
@@ -47,6 +49,16 @@ export class World {
     this.models = [];
     this._proj = new THREE.Vector3();
 
+    // Night rain and the man in black. Both are scene-wide, so they are built
+    // once and reused by every match (like the stadium itself).
+    this.rain = buildRain(this.quality === 'low' ? 700 : 1500);
+    this.rain.visible = this.quality !== 'low';
+    scene.add(this.rain);
+    this.referee = new Referee(scene);
+    this.referee.model.root.visible = false;
+    this._excite = 0;
+    this._clock = 0;
+
     this.useBloom = this.quality !== 'low';
     if (this.useBloom) {
       try {
@@ -81,6 +93,17 @@ export class World {
     this.match = match;
     this.ballModel.reset();
     this.matchCamera.startIntro();
+
+    // the officials take the field with the players
+    this.referee.model.root.visible = true;
+    this.referee.pseudo.x = 0;
+    this.referee.pseudo.z = 18;
+  }
+
+  /** A substitute's shirt number changed: redraw the decal. */
+  refreshPlayer(player) {
+    const model = this.models.find((m) => m.player === player);
+    model?.refresh();
   }
 
   /**
@@ -114,6 +137,10 @@ export class World {
     this.quality = q;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'low' ? 1 : 2));
+    if (this.rain) {
+      this.rain.visible = q !== 'low';
+      this.rain.geometry.setDrawRange(0, q === 'low' ? 0 : Infinity);
+    }
     this.resize();
   }
 
@@ -139,11 +166,46 @@ export class World {
         fx.ring(clamp(data.x, -PITCH.halfL, PITCH.halfL), data.z, color, 12, 0.9);
         fx.confettiBurst(data.x * 0.5, data.z * 0.5);
         this.matchCamera.addShake(1.6);
-        this.matchCamera.celebrate(3.4);
+        this.matchCamera.celebrate(3.4, data.scorer || null);
         this.postfx?.flash(0.9);
+        this._excite = 1;
         // stagger the net ripple across a couple of frames so it reads as the
         // ball hitting the mesh, not a mesh that was already moving
         this.pendingNet = { side, y: clamp(match.ball.y, 0.2, 2.2), z: match.ball.z };
+        break;
+      }
+      case 'card': {
+        this.referee.showCard(data.color);
+        break;
+      }
+      case 'sub': {
+        this.refreshPlayer(data.player);
+        break;
+      }
+      case 'penalty':
+      case 'freekick': {
+        this.matchCamera.addShake(0.10);
+        this._excite = Math.max(this._excite, 0.45);
+        break;
+      }
+      case 'header': {
+        fx.burst(data.x, 1.8, data.z, { count: 8, color: new THREE.Color(0xdff8ee), speed: 3, size: 0.7, life: 0.3, up: 1 });
+        break;
+      }
+      case 'punch': {
+        this.matchCamera.addShake(0.25);
+        break;
+      }
+      case 'foul': {
+        this._excite = Math.max(this._excite, 0.35);
+        break;
+      }
+      case 'sentoff': {
+        this._excite = Math.max(this._excite, 0.7);
+        break;
+      }
+      case 'offside': {
+        this._excite = Math.max(this._excite, 0.25);
         break;
       }
       case 'post':
@@ -178,12 +240,33 @@ export class World {
   }
 
   render(dt, match) {
-    // sync models
+    this._clock += dt;
+
+    // sync models — each one gets the ball so heads turn to follow it
     for (const m of this.models) {
-      m.update(dt);
+      m.update(dt, match.ball);
       m.setSelected(this.selectRingFor(m));
+      m.root.visible = !m.player.sentOff;
     }
     this.ballModel.update(dt, match.ball);
+
+    // the referee jogs the diagonal and brandishes cards
+    if (match.state !== 'fulltime') this.referee.update(dt, match);
+
+    // weather + crowd atmosphere
+    this.rain.userData.update?.(this._clock);
+    let targetExcite = 0.06;
+    if (match.state === 'goal') targetExcite = 0.95;
+    else if (match.state === 'penalty') targetExcite = 0.8;
+    else if (match.state === 'freekick') targetExcite = 0.38;
+    else {
+      targetExcite =
+        clamp(match.ball.speed / 38, 0, 1) * 0.22 +
+        (Math.abs(match.ball.x) > PITCH.halfL - 22 ? 0.14 : 0);
+    }
+    this._excite += (targetExcite - this._excite) * Math.min(1, dt * 2.4);
+    const crowdUniforms = this.stadium.crowd?.material?.uniforms;
+    if (crowdUniforms?.uExcite) crowdUniforms.uExcite.value = this._excite;
 
     // Goal net ripple, triggered on the frame after the ball crosses the line so
     // the bulge lands where the ball actually went.
@@ -209,10 +292,11 @@ export class World {
     });
 
     // drift the volumetric shafts, motes and scoreboard pulse
-    const atmosT = performance.now() * 0.001;
+    const atmosT = this._clock;
     this.stadium.sky?.userData?.update?.(atmosT);
     this.stadium.shafts?.userData?.update?.(atmosT);
     this.stadium.motes?.userData?.update?.(atmosT);
+    this.stadium.flags?.userData?.update?.(atmosT);
     if (this.stadium.scoreboard) {
       this.stadium.scoreboard.rotation.y += dt * 0.06;
     }

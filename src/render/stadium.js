@@ -350,6 +350,15 @@ export function buildStadium(scene, renderer) {
   const tifo = buildTifo(crowdMat);
   stands.add(tifo);
 
+  // Pitch-side furniture: corner flags, two dugouts and the centre badge.
+  // These are the details that separate a pitch from a stadium.
+  const flags = buildCornerFlags();
+  stands.add(flags);
+  const dugouts = buildDugouts();
+  stands.add(dugouts);
+  const badge = buildCenterBadge();
+  root.add(badge);
+
   // crowd: ~7k instanced spectators on the rake
   const crowdCount = 22000;
   const crowd = buildCrowdInstance(crowdCount, crowdPalette);
@@ -380,12 +389,203 @@ export function buildStadium(scene, renderer) {
     boards,
     stands,
     tifo,
+    crowd,
+    flags,
+    dugouts,
+    badge,
     sky,
     lights,
     haze,
     goalsInfo: { gw, gh: PITCH.goalHeight },
   };
 }
+
+/** Four corner flags on weighted bases, waving in the night air. */
+function buildCornerFlags() {
+  const group = new THREE.Group();
+  const HL = PITCH.halfL;
+  const HW = PITCH.halfW;
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xdfe9f5, metalness: 0.6, roughness: 0.3 });
+  const flagMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    roughness: 0.7,
+    metalness: 0,
+    side: THREE.DoubleSide,
+    emissive: 0xffb020,
+    emissiveIntensity: 0.22,
+  });
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x0c1622, roughness: 0.8 });
+  const flags = [];
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.1, 10), baseMat);
+      base.position.y = 0.05;
+      g.add(base);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.65, 7), poleMat);
+      pole.position.y = 0.86;
+      g.add(pole);
+
+      const pivot = new THREE.Group();
+      pivot.position.y = 1.62;
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.34, 6, 3), flagMat);
+      cloth.position.set(0.26, -0.17, 0);
+      pivot.add(cloth);
+      g.add(pivot);
+      flags.push(pivot);
+
+      g.position.set(sx * HL, 0, sz * HW);
+      group.add(g);
+    }
+  }
+
+  group.userData.update = (t) => {
+    flags.forEach((pivot, i) => {
+      pivot.rotation.y = Math.sin(t * 1.6 + i) * 0.35 + 0.2;
+      pivot.rotation.z = Math.sin(t * 2.3 + i * 1.7) * 0.08;
+    });
+  };
+  return group;
+}
+
+/**
+ * Two technical areas on the far touchline. Low-detail on purpose: from the
+ * broadcast camera they are silhouettes under a canopy, and the point is that
+ * the touchline has staff and substitutes on it rather than an empty strip.
+ */
+function buildDugouts() {
+  const group = new THREE.Group();
+  const HW = PITCH.halfW;
+  const shell = new THREE.MeshStandardMaterial({ color: 0x111c2c, metalness: 0.25, roughness: 0.6 });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x2a4460,
+    metalness: 0.4,
+    roughness: 0.25,
+    transparent: true,
+    opacity: 0.5,
+  });
+  const trim = new THREE.MeshBasicMaterial({ color: 0x14b898, transparent: true, opacity: 0.55 });
+  const kitA = [0x00e39a, 0xf4f0ff, 0xffd166];
+  const kitB = [0x7c5cff, 0x0b1420, 0xff5a7a];
+
+  [-13, 13].forEach((x, side) => {
+    const g = new THREE.Group();
+    const W = 7.6;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W, 2.1, 0.12), shell);
+    back.position.set(0, 1.05, -0.75);
+    g.add(back);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.1, 1.9), shell);
+    roof.position.set(0, 2.28, -0.05);
+    roof.rotation.x = -0.06;
+    g.add(roof);
+
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.06, 0.05), trim);
+    strip.position.set(0, 2.16, 0.85);
+    g.add(strip);
+
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, 0.9), glass);
+    screen.position.set(0, 1.35, 0.84);
+    g.add(screen);
+
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, 0.12, 0.5), shell);
+    bench.position.set(0, 0.52, 0.18);
+    g.add(bench);
+
+    // four seated figures, shoulders visible above the advertising boards
+    for (let i = 0; i < 4; i++) {
+      const px = -W / 2 + 1.1 + i * 1.8;
+      const kit = (side === 0 ? kitA : kitB)[i % 3];
+      const torso = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.17, 0.26, 3, 8),
+        new THREE.MeshStandardMaterial({ color: kit, roughness: 0.75 }),
+      );
+      torso.position.set(px, 0.98, 0.12);
+      torso.rotation.x = 0.12;
+      g.add(torso);
+
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 9, 8),
+        new THREE.MeshStandardMaterial({ color: 0xd8a777, roughness: 0.8 }),
+      );
+      head.position.set(px, 1.28, 0.13);
+      g.add(head);
+
+      const legs = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.18, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x0d1522, roughness: 0.85 }),
+      );
+      legs.position.set(px, 0.62, 0.3);
+      g.add(legs);
+    }
+
+    g.position.set(x, 0, -(HW + 1.9));
+    group.add(g);
+  });
+
+  return group;
+}
+
+/** The centre-circle crest: a painted badge the players kick off over. */
+function buildCenterBadge() {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+
+  ctx.translate(S / 2, S / 2);
+  ctx.strokeStyle = 'rgba(230, 246, 255, 0.5)';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 232, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(56, 232, 176, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 178, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // stars around the rim
+  ctx.fillStyle = 'rgba(230, 246, 255, 0.5)';
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 206, Math.sin(a) * 206, i % 4 === 0 ? 7 : 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = 'rgba(235, 248, 255, 0.62)';
+  ctx.font = 'bold 96px "Arial Black", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FC27', 0, -18);
+  ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(56, 232, 176, 0.6)';
+  ctx.fillText('NIGHT LEAGUE', 0, 62);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  const mesh = new THREE.Mesh(
+    new THREE.CircleGeometry(4.8, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    }),
+  );
+  mesh.position.y = LINE_Y + 0.002;
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 
 function buildGoal(s) {
   const g = new THREE.Group();

@@ -76,6 +76,88 @@ export function buildLightShafts() {
 }
 
 /**
+ * Night rain: two-vertex streaks in a GPU-wrapped volume around the bowl.
+ *
+ * Each drop's two ends share one wrapped base height so the streak never
+ * stretches — the length is a constant offset applied after the wrap. Cheap
+ * enough to run alongside the crowd and the shafts, and it is the single
+ * strongest cue that this is a floodlit winter night.
+ */
+export function buildRain(count = 1500) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 2 * 3);
+  const len = new Float32Array(count * 2);
+  const speed = new Float32Array(count * 2);
+  const H = 62;
+
+  for (let i = 0; i < count; i++) {
+    const x = (Math.random() - 0.5) * 240;
+    const y = Math.random() * H;
+    const z = (Math.random() - 0.5) * 210;
+    const l = 0.7 + Math.random() * 1.4;
+    const a = i * 6;
+    pos[a] = x;
+    pos[a + 1] = y;
+    pos[a + 2] = z;
+    pos[a + 3] = x;
+    pos[a + 4] = y;
+    pos[a + 5] = z;
+    len[i * 2] = 0;
+    len[i * 2 + 1] = -l;
+    const sp = 17 + Math.random() * 13;
+    speed[i * 2] = sp;
+    speed[i * 2 + 1] = sp;
+  }
+
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aLen', new THREE.BufferAttribute(len, 1));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uHeight: { value: H },
+      uColor: { value: new THREE.Color(0xbcd8ff) },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aLen;
+      attribute float aSpeed;
+      uniform float uTime;
+      uniform float uHeight;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        // wrap the shared base height, then offset the lower end of the streak
+        float base = mod(p.y - uTime * aSpeed, uHeight);
+        p.y = base + aLen;
+        // a little wind shear
+        p.x += sin(uTime * 0.35 + p.z * 0.09) * 0.6;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vAlpha = clamp(1.0 - (-mv.z) / 260.0, 0.1, 1.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying float vAlpha;
+      void main() {
+        gl_FragColor = vec4(uColor, vAlpha * 0.26);
+      }
+    `,
+  });
+
+  // LineSegments rather than Points: drops need to be streaks to read at speed.
+  const rain = new THREE.LineSegments(geo, mat);
+  rain.frustumCulled = false;
+  rain.renderOrder = 4;
+  rain.userData.update = (t) => { mat.uniforms.uTime.value = t; };
+  return rain;
+}
+
+/**
  * A cluster of floating dust motes in the floodlight beams — the small detail
  * that sells "huge dark room with lights in it".
  */

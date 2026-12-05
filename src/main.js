@@ -7,7 +7,6 @@ import { Cloud, store } from './core/storage.js';
 import { Match } from './game/match.js';
 import { CLUBS, clubById } from './game/teams.js';
 import { DIFFICULTY, MATCH_LENGTHS, QUALITY_PRESETS } from './game/constants.js';
-import { formatClock } from './game/math.js';
 import {
   applyResult,
   clearSeason,
@@ -427,7 +426,7 @@ export class Game {
             : club.name;
         this.ui.announce('GOAL', line, isUser ? '' : 'away', 2400);
         this.ui.feedItem(
-          `<b>${m.score.home}–${m.score.away}</b> ${data.scorer ? data.scorer.name : club.short} · ${formatClock(m.clock)}`,
+          `<b>${m.score.home}–${m.score.away}</b> ${data.scorer ? data.scorer.name : club.short} · ${m.minuteLabel()}`,
           isUser ? 'goal' : 'against',
         );
         // the scorer celebrates
@@ -464,10 +463,76 @@ export class Game {
         this.audio.whistle();
         this.ui.feedItem(data.reason === 'frame' ? 'Off the woodwork — goal kick' : 'Goal kick');
         break;
-      case 'halftime':
-        this.audio.whistle(true);
-        this.ui.announce('Half Time', `${m.score.home} – ${m.score.away}`, '', 2600);
+      case 'foul': {
+        this.audio.whistle();
+        const club = data.offender.team === 'home' ? m.homeClub : m.awayClub;
+        this.ui.feedItem(
+          `${data.penalty ? '<b>PENALTY</b>' : 'Free kick'} · ${data.player.name} fouled by ${data.offender.name}`,
+          'foul',
+        );
+        if (data.penalty) this.ui.announce('Penalty', `${club.short} concede inside the box`, '', 2200);
         break;
+      }
+      case 'card': {
+        this.audio.card();
+        const club = data.team === 'home' ? m.homeClub : m.awayClub;
+        const label = data.color === 'red' ? 'Red Card' : 'Yellow Card';
+        this.ui.announce(label, `${data.player.name} · ${club.short}`, data.color === 'red' ? 'away' : '', 2400);
+        this.ui.feedItem(
+          `${data.color === 'red' ? '🟥' : '🟨'} ${data.player.name} · ${club.short}`,
+          data.color === 'red' ? 'against' : 'card',
+        );
+        break;
+      }
+      case 'sentoff': {
+        this.ui.feedItem(`${data.player.name} is off — ${clubShort(m, data.team)} down to ${this.match.players.filter((p) => p.team === data.team && !p.sentOff).length}`, 'against');
+        break;
+      }
+      case 'penalty': {
+        this.audio.whistle(true);
+        this.ui.announce('Penalty', `${data.player.name} steps up`, '', 2600);
+        break;
+      }
+      case 'freekick': {
+        this.audio.setPiece();
+        break;
+      }
+      case 'offside': {
+        this.audio.setPiece();
+        this.ui.feedItem(`Offside · ${data.player.name}`, 'offside');
+        break;
+      }
+      case 'sub': {
+        this.audio.tick();
+        this.ui.feedItem(
+          `Sub · ${data.offName} ➜ ${data.onName} (${data.remaining} left)`,
+          'offside',
+        );
+        break;
+      }
+      case 'header': {
+        this.audio.kick(0.55);
+        break;
+      }
+      case 'punch': {
+        this.audio.tackle();
+        this.ui.feedItem('Punched clear', 'offside');
+        break;
+      }
+      case 'advantage': {
+        this.ui.feedItem('Advantage played', 'foul');
+        break;
+      }
+      case 'halftime': {
+        this.audio.whistle(true);
+        this.ui.announce(
+          'Half Time',
+          `${m.score.home} – ${m.score.away}${data?.added ? ` · +${Math.max(1, Math.round((data.added / (m.duration / 2)) * 45))}` : ''}`,
+          '',
+          2600,
+        );
+        break;
+      }
       case 'fulltime':
         this.finishMatch(data);
         break;
@@ -747,6 +812,10 @@ export class Game {
     if (this.fpsSamples.length > 30) this.fpsSamples.shift();
     return this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
   }
+}
+
+function clubShort(match, team) {
+  return (team === 'home' ? match.homeClub : match.awayClub).short;
 }
 
 function ordinal(n) {

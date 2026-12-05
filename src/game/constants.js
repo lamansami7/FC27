@@ -49,6 +49,38 @@ export const PLAYER = {
   controlCooldown: 0.2,
   tackleRadius: 1.0,
   keeperReach: 3.6,
+  /** body-to-body contact radius used by the collision solver */
+  bodyRadius: 0.5,
+  /** how high a player can reach with a header */
+  headerHeight: 2.55,
+  headerRadius: 1.7,
+  headerCooldown: 1.4,
+};
+
+/**
+ * The rule book. Values are in simulation units; probabilities are per event.
+ */
+export const RULES = {
+  foulBase: 0.11,
+  foulFromBehind: 0.15,
+  yellowChance: 0.2,
+  redChance: 0.012,
+  lastManRedChance: 0.34,
+  advantageChance: 0.28,
+  offsideTolerance: 0.9,
+  freeKickPause: 1.15,
+  penaltyPause: 2.0,
+  penaltyShootDelay: 0.75,
+  /** how long an offside flag stays live after the pass */
+  offsideWindow: 5,
+  maxSubs: 3,
+  benchSize: 4,
+  addTimeGoal: 3,
+  addTimeCard: 4,
+  addTimeSub: 2,
+  addTimeFoul: 1.1,
+  maxAddedTime: 80,
+  cardRushRadius: 5.5,
 };
 
 export const MATCH = {
@@ -59,6 +91,8 @@ export const MATCH = {
   halftimePause: 3.6,
   outOfPlayPause: 1.3,
   autoSwitchRadius: 26,
+  /** substitutions are considered once the match passes this fraction */
+  subWindow: 0.55,
 };
 
 /**

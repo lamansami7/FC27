@@ -46,7 +46,7 @@ export class Input {
     const MOVE_KEYS = new Set([
       'KeyW', 'KeyA', 'KeyS', 'KeyD',
       'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-      'Space', 'KeyJ', 'KeyK', 'KeyX', 'KeyZ', 'ShiftLeft', 'ShiftRight',
+      'Space', 'KeyJ', 'KeyK', 'KeyX', 'KeyZ', 'KeyB', 'KeyV', 'KeyT', 'ShiftLeft', 'ShiftRight',
     ]);
 
     window.addEventListener('keydown', (e) => {
@@ -68,7 +68,10 @@ export class Input {
         case 'KeyR': this.fire('restart'); break;
         case 'Space': this.pushAction('pass'); break;
         case 'KeyJ': case 'KeyX': this.startCharge(); break;
+        case 'KeyB': this.pushAction('finesse'); break;
+        case 'KeyV': this.pushAction('through'); break;
         case 'KeyK': case 'KeyZ': this.pushAction('tackle'); break;
+        case 'KeyT': this.pushAction('sub'); break;
         case 'KeyQ': case 'Tab': this.pushAction('switch'); break;
         default: break;
       }

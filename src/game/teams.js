@@ -164,6 +164,40 @@ export const PLAYER_NAMES = [
   'Yilmaz', 'Zubiri', 'Achterberg', 'Bianchi', 'Cardenas', 'Dlamini', 'Eze', 'Ferreira',
 ];
 
+/**
+ * Substitutes. Four shirts on the bench: a midfielder, a striker, a defender
+ * and a spare keeper, which is what a seven-a-side squad sheet looks like.
+ */
+export const BENCH = [
+  { role: 'CM', label: 'CM', num: 14 },
+  { role: 'ST', label: 'ST', num: 19 },
+  { role: 'CB', label: 'CB', num: 15 },
+  { role: 'GK', label: 'GK', num: 13 },
+];
+
+export function makeBench(club, rng) {
+  const used = new Set();
+  return BENCH.map((slot, i) => {
+    let name;
+    let guard = 0;
+    do {
+      name = PLAYER_NAMES[Math.floor(rng() * PLAYER_NAMES.length)];
+      guard++;
+    } while (used.has(name) && guard < 60);
+    used.add(name);
+    const base = slot.role === 'GK' ? 0.89 : 0.845;
+    return {
+      id: `${club.id}-bench-${i}`,
+      name,
+      num: slot.num,
+      role: slot.role,
+      label: slot.label,
+      pace: base + rng() * 0.16,
+      power: base + rng() * 0.16,
+    };
+  });
+}
+
 export function makeSquad(club, rng, isUser = false) {
   const used = new Set();
   return FORMATION.map((slot, i) => {

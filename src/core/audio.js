@@ -241,6 +241,32 @@ export class GameAudio {
     osc.stop(t + 1.5);
   }
 
+  /** A booking: the ref's whistle plus a dull, disappointed thud from the crowd. */
+  card() {
+    if (!this.ctx || !this.enabled) return;
+    this.whistle(false);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const g = ctx.createGain();
+    g.connect(this.bus);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.24, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(64, t + 0.42);
+    osc.connect(g);
+    osc.start(t);
+    osc.stop(t + 0.5);
+    this.crowdSwell(0.12, 1.6);
+  }
+
+  /** Whistle for a set piece, quieter than the goal whistle. */
+  setPiece() {
+    this.whistle(false);
+  }
+
   tackle() {
     if (!this.ctx || !this.enabled) return;
     const ctx = this.ctx;

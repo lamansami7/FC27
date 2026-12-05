@@ -272,6 +272,8 @@ function buildCrowdInstance(count, palette) {
     uniforms: {
       uTime: { value: 0 },
       uPalette: { value: palette },
+      // 0 = quiet, 1 = bedlam. Driven by the match: shots, saves, goals.
+      uExcite: { value: 0 },
     },
     side: THREE.DoubleSide,
     transparent: true,
@@ -285,15 +287,18 @@ function buildCrowdInstance(count, palette) {
       varying vec2 vUv;
       varying float vFade;
       uniform float uTime;
+      uniform float uExcite;
       void main() {
         vPhase = aPhase;
         vTint = aTint;
         vUv = uv;
-        // everyone bobs out of sync; the crowd reads as alive
-        float bob = sin(uTime * aSpeed + aPhase * 6.2831) * 0.5 + 0.5;
+        // everyone bobs out of sync; excitement speeds them up and lifts them
+        // out of their seats when the ball is near the box
+        float bob = sin(uTime * aSpeed * (1.0 + uExcite * 1.1) + aPhase * 6.2831)
+          * (0.5 + uExcite * 0.34) + 0.5;
         vLift = bob;
         vec3 p = position;
-        p.y += bob * 0.16;
+        p.y += bob * (0.16 + uExcite * 0.1);
         // A raw ShaderMaterial does NOT apply the instance matrix on its own —
         // without this every spectator renders stacked at the world origin.
         vec4 world = instanceMatrix * vec4(p, 1.0);
@@ -305,6 +310,7 @@ function buildCrowdInstance(count, palette) {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uPalette[8];
+      uniform float uExcite;
       varying float vPhase;
       varying float vTint;
       varying float vLift;
@@ -343,8 +349,8 @@ function buildCrowdInstance(count, palette) {
         c *= 0.62 + ao * 0.42;
         // head gets a touch more light than the torso
         c *= mix(1.0, 1.18, head);
-        // occasional phone flash in the stands
-        c += vec3(0.9, 0.95, 1.0) * step(0.9965, fract(vPhase * 31.7));
+        // phone flashes, and a lot more of them when the crowd is up
+        c += vec3(0.9, 0.95, 1.0) * step(0.9965 - uExcite * 0.004, fract(vPhase * 31.7));
 
         // fade the very back rows so the stand does not end in a hard edge
         gl_FragColor = vec4(c, vFade);

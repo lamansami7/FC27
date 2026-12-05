@@ -49,6 +49,43 @@ export class Player {
     this.aiTarget = { x: opts.x, z: opts.z };
     this.aiLook = 0.6;
     this.holdTimer = 0;
+
+    // --- discipline -------------------------------------------------
+    /** bookings for this player; two yellows make a red */
+    this.cards = 0;
+    this.sentOff = false;
+    this.goals = 0;
+
+    // --- aerial + animation state owned by the simulation --------
+    this.headerCd = 0;
+    this.headerAnim = 0;
+    this.jumpAnim = 0;
+    /** which leg strikes the ball (1 = right, 0 = left) */
+    this.kickLeg = this.id % 2;
+    this.kickProgress = 1;
+    this.diveHold = 0;
+  }
+
+  /**
+   * Bring a substitute on in this player's body. Copying identity onto the
+   * existing object keeps every reference (models, possession, the controlled
+   * pointer) valid, which is what makes mid-match subs safe.
+   */
+  takeOver(entry) {
+    this.name = entry.name;
+    this.num = entry.num;
+    this.pace = entry.pace;
+    this.power = entry.power;
+    this.role = entry.role;
+    this.label = entry.label;
+    this.stamina = 1;
+    this.fatigue = 0;
+    this.flash = 0.7;
+    this.cards = 0;
+    this.celebrate = 0;
+    this.kickCd = 0;
+    this.controlCd = 0.25;
+    this.headerCd = 0;
   }
 
   get speed() {
@@ -117,9 +154,14 @@ export class Player {
     if (this.kickCd > 0) this.kickCd -= dt;
     if (this.controlCd > 0) this.controlCd -= dt;
     if (this.tackleCd > 0) this.tackleCd -= dt;
+    if (this.headerCd > 0) this.headerCd -= dt;
     if (this.kickAnim > 0) this.kickAnim = Math.max(0, this.kickAnim - dt * 3.6);
+    // progress through the strike: the rig uses this to time the boot
+    this.kickProgress = Math.min(1, this.kickProgress + dt * 3.6);
     if (this.tackleAnim > 0) this.tackleAnim = Math.max(0, this.tackleAnim - dt * 3.2);
     if (this.diveAnim > 0) this.diveAnim = Math.max(0, this.diveAnim - dt * 1.9);
+    if (this.headerAnim > 0) this.headerAnim = Math.max(0, this.headerAnim - dt * 2.4);
+    if (this.jumpAnim > 0) this.jumpAnim = Math.max(0, this.jumpAnim - dt * 2.4);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2);
     if (this.celebrate > 0) this.celebrate = Math.max(0, this.celebrate - dt * 0.55);
   }
@@ -131,6 +173,7 @@ export class Player {
 
   triggerKick(power = 1) {
     this.kickAnim = 1;
+    this.kickProgress = 0;
     this.kickCd = PLAYER.kickCooldown;
     this.lastAction = 'kick';
     this._kickPower = power;
@@ -141,9 +184,18 @@ export class Player {
     this.lastAction = 'tackle';
   }
 
+  /** A headed clearance or attempt. */
+  triggerHeader() {
+    this.headerAnim = 1;
+    this.jumpAnim = 1;
+    this.headerCd = PLAYER.headerCooldown;
+    this.lastAction = 'header';
+  }
+
   dive(dir) {
     this.diveAnim = 1;
     this.diveDir = dir;
+    this.lastAction = 'dive';
   }
 
   /** Body lean while accelerating — used for animation flavour. */

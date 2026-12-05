@@ -381,6 +381,15 @@ export function decideOnBall(match, p, dt, diff) {
     return { type: 'clear' };
   }
 
+  // --- wide in the attacking third: whip a cross into the box ---
+  const wide = Math.abs(p.z) > 15;
+  const advanced = p.x * dir > PITCH.halfL * 0.12;
+  if (wide && advanced && pressure <= 1 && Math.random() < 0.6) {
+    const boxX = dir * (PITCH.halfL - 8);
+    const target = { x: boxX, z: clamp(-p.z * 0.35 + rand(-3, 3), -8, 8) };
+    return { type: 'cross', target };
+  }
+
   // --- pass to a better-placed teammate ---
   const pass = bestPass(match, p, 42);
   if (pass) {

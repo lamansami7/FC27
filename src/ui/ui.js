@@ -46,6 +46,7 @@ export class UI {
       <div class="sb-team home">
         <span class="sb-crest" data-k="homeCrest"></span>
         <span class="sb-name" data-k="homeName">NGT</span>
+        <span class="sb-cards" data-k="homeCards"></span>
       </div>
       <div class="sb-mid">
         <div class="sb-score">
@@ -54,11 +55,12 @@ export class UI {
           <span data-k="awayScore">0</span>
         </div>
         <div class="sb-clock">
-          <b data-k="clock">0:00</b>
+          <b data-k="clock">0'</b>
           <i data-k="half">1st</i>
         </div>
       </div>
       <div class="sb-team away">
+        <span class="sb-cards" data-k="awayCards"></span>
         <span class="sb-name" data-k="awayName">VIO</span>
         <span class="sb-crest" data-k="awayCrest"></span>
       </div>`;
@@ -80,6 +82,9 @@ export class UI {
         <div class="tel-bar"><i data-k="possBar" style="width:50%"></i></div>
         <div class="tel-row" style="margin-top:9px"><span>Shots</span><b data-k="shots">0 – 0</b></div>
         <div class="tel-row" style="margin-top:5px"><span>On target</span><b data-k="onTarget">0 – 0</b></div>
+        <div class="tel-row" style="margin-top:5px"><span>Fouls</span><b data-k="fouls">0 – 0</b></div>
+        <div class="tel-row" style="margin-top:5px"><span>Offside</span><b data-k="offsides">0 – 0</b></div>
+        <div class="tel-row" style="margin-top:5px"><span>Subs left</span><b data-k="subs">3 – 3</b></div>
       </div>`;
     r.appendChild(this.telemetry);
 
@@ -197,8 +202,8 @@ export class UI {
     const away = match.awayClub;
     this.q('homeName').textContent = home.short;
     this.q('awayName').textContent = away.short;
-    this.q('homeName').style.color = home.primary;
-    this.q('awayName').style.color = away.primary;
+    this.q('homeName').style.color = readable(home.primary);
+    this.q('awayName').style.color = readable(away.primary);
     this.q('homeCrest').style.background = `linear-gradient(140deg, ${home.primary} 0 55%, ${home.secondary} 55%)`;
     this.q('awayCrest').style.background = `linear-gradient(140deg, ${away.primary} 0 55%, ${away.secondary} 55%)`;
     this.feed.innerHTML = '';
@@ -210,12 +215,23 @@ export class UI {
   updateScore(match) {
     this.q('homeScore').textContent = match.score.home;
     this.q('awayScore').textContent = match.score.away;
-    const remaining = Math.max(0, match.duration - match.clock);
-    const m = Math.floor(remaining / 60);
-    const s = Math.floor(remaining % 60);
-    this.q('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    this.q('clock').textContent = match.minuteLabel ? match.minuteLabel() : '0\'';
     this.q('half').textContent = match.half === 1 ? '1st' : '2nd';
-    this.scoreboard.querySelector('.sb-clock').classList.toggle('urgent', remaining < 30);
+    const late = match.minute > 84 || (match.half === 1 && match.minute > 43);
+    this.scoreboard.querySelector('.sb-clock').classList.toggle('urgent', late);
+
+    // bookings: one pill per card, so a team on three yellows is obvious
+    const pills = (team) => {
+      const s = match.stats[team];
+      let html = '';
+      for (let i = 0; i < s.yellows; i++) html += '<i class="card y"></i>';
+      for (let i = 0; i < s.reds; i++) html += '<i class="card r"></i>';
+      return html;
+    };
+    const hc = this.q('homeCards');
+    const ac = this.q('awayCards');
+    if (hc && hc.innerHTML !== pills('home')) hc.innerHTML = pills('home');
+    if (ac && ac.innerHTML !== pills('away')) ac.innerHTML = pills('away');
   }
 
   updateTelemetry(match) {
@@ -241,6 +257,12 @@ export class UI {
     const o = match.stats[match.userTeam === 'home' ? 'away' : 'home'];
     this.t('shots').textContent = `${u.shots} – ${o.shots}`;
     this.t('onTarget').textContent = `${u.onTarget} – ${o.onTarget}`;
+    this.t('fouls').textContent = `${u.fouls} – ${o.fouls}`;
+    this.t('offsides').textContent = `${u.offsides} – ${o.offsides}`;
+    const subs = match.subsUsed || { home: 0, away: 0 };
+    const maxSubs = 3;
+    this.t('subs').textContent =
+      `${maxSubs - (subs[match.userTeam] || 0)} – ${maxSubs - (subs[match.userTeam === 'home' ? 'away' : 'home'] || 0)}`;
   }
 
   updateLabels(entries) {
@@ -519,10 +541,10 @@ export class UI {
       <div class="tips">
         <div><span class="kbd">W A S D</span><span>Move — controls are camera-relative.</span></div>
         <div><span class="kbd">SHIFT</span><span>Sprint (costs stamina).</span></div>
-        <div><span class="kbd">SPACE</span><span>Pass — aim with the stick.</span></div>
-        <div><span class="kbd">J / CLICK</span><span>Shoot — hold for power, stick picks the corner.</span></div>
-        <div><span class="kbd">K</span><span>Tackle / press.</span></div>
-        <div><span class="kbd">Q</span><span>Switch player. <span class="kbd">C</span> camera. <span class="kbd">H</span> help.</span></div>
+        <div><span class="kbd">SPACE</span><span>Pass — aim with the stick. <span class="kbd">V</span> through ball.</span></div>
+        <div><span class="kbd">J / CLICK</span><span>Shoot — hold for power. <span class="kbd">B</span> finesse.</span></div>
+        <div><span class="kbd">K</span><span>Tackle. Mistimed challenges are fouls.</span></div>
+        <div><span class="kbd">T</span><span>Sub. <span class="kbd">Q</span> switch. <span class="kbd">C</span> camera. <span class="kbd">H</span> help.</span></div>
       </div>`;
     right.appendChild(tips);
 
@@ -606,6 +628,21 @@ export class UI {
       <div class="kicker">Match Paused</div>
       <div class="big" style="margin-top:12px">${match.score.home} – ${match.score.away}</div>
       <p>${match.homeClub.name} vs ${match.awayClub.name} · ${opts.context || ''}</p>`;
+    const u = match.stats[match.userTeam];
+    const o = match.stats[match.userTeam === 'home' ? 'away' : 'home'];
+    const stats = el('div', 'stats-grid compact');
+    const poss = match.result().possession;
+    [
+      [u.shots, 'Shots'],
+      [`${poss}%`, 'Possession'],
+      [u.fouls, 'Fouls'],
+      [u.offsides, 'Offside'],
+      [u.yellows, 'Yellows'],
+      [u.saves, 'Saves'],
+    ].forEach(([v, l]) => stats.appendChild(el('div', 'stat', `<b>${v}</b><span>${l}</span>`)));
+    card.appendChild(stats);
+    void o;
+
     const actions = el('div', 'overlay-actions');
     const resume = el('button', 'btn primary clickable', 'Resume ▸');
     resume.onclick = handlers.resume;
@@ -648,6 +685,14 @@ export class UI {
     ];
     items.forEach(([v, l]) => stats.appendChild(el('div', 'stat', `<b>${v}</b><span>${l}</span>`)));
     card.appendChild(stats);
+
+    const disc = el(
+      'div',
+      'league-line',
+      `${res.stats.user.fouls} fouls · ${res.stats.user.offsides} offside · ` +
+        `${res.stats.user.yellows} yellow${res.stats.user.reds ? ` · ${res.stats.user.reds} red` : ''}`,
+    );
+    card.appendChild(disc);
 
     if (res.leagueLine) {
       card.appendChild(el('div', 'league-line', res.leagueLine));
@@ -769,12 +814,16 @@ export class UI {
         <div><span class="kbd">W A S D</span><p>Move. Controls follow the camera, so W is always "up the screen".</p></div>
         <div><span class="kbd">SHIFT</span><p>Sprint. Drains stamina — watch the bar.</p></div>
         <div><span class="kbd">SPACE</span><p>Pass. Point the stick at the teammate you want.</p></div>
+        <div><span class="kbd">V</span><p>Through ball. Played into the grass in front of the striker, not at his feet.</p></div>
         <div><span class="kbd">J</span><p>Shoot. Hold to charge, push left/right to pick a corner.</p></div>
-        <div><span class="kbd">K</span><p>Tackle. You lunge toward the ball.</p></div>
+        <div><span class="kbd">B</span><p>Finesse. A slower, curled shot into the far corner.</p></div>
+        <div><span class="kbd">K</span><p>Tackle. You lunge toward the ball — mistime it and it is a foul.</p></div>
+        <div><span class="kbd">T</span><p>Substitution. Three per match; the manager also uses the bench at half-time.</p></div>
         <div><span class="kbd">Q</span><p>Switch to the player nearest the ball.</p></div>
         <div><span class="kbd">C</span><p>Cycle camera: broadcast, tactical, dynamic, behind player.</p></div>
         <div><span class="kbd">ESC</span><p>Pause. <span class="kbd">F</span> fullscreen, <span class="kbd">M</span> mute.</p></div>
       </div>
+      <p class="sub" style="margin-top:6px">Fouls, cards, free kicks, penalties and offside are all called. Two yellows make a red.</p>
       <p class="sub" style="margin-top:6px">On touch devices a joystick and buttons appear automatically.</p>`;
     const actions = el('div', 'overlay-actions');
     const close = el('button', 'btn primary clickable', 'Got it');
@@ -797,4 +846,23 @@ function ordinal(n) {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
   return s[(v - 20) % 10] || s[v] || s[0];
+}
+
+/**
+ * Lift a club colour until it is legible on the dark scoreboard. Some primaries
+ * (black, navy, deep purple) vanish against the HUD; the badge keeps the true
+ * colour and only the text is brightened.
+ */
+function readable(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum >= 0.45) return hex;
+  const t = Math.min(0.72, (0.45 - lum) * 1.7);
+  const lift = (c) => Math.round(c + (255 - c) * t);
+  return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`;
 }
