@@ -137,10 +137,7 @@ export class World {
     this.quality = q;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'low' ? 1 : 2));
-    if (this.rain) {
-      this.rain.visible = q !== 'low';
-      this.rain.geometry.setDrawRange(0, q === 'low' ? 0 : Infinity);
-    }
+    if (this.rain) this.rain.visible = q !== 'low';
     this.resize();
   }
 

@@ -9,27 +9,11 @@ import {
   judgeCard,
   judgeTackleFoul,
   offsideCandidates,
-  offsideLineX,
-  ownGoalX,
   targetGoalX,
   tiredPlayer,
 } from './rules.js';
-import {
-  clamp,
-  dist,
-  makeRng,
-  rand,
-  sign,
-  wrapAngle,
-} from './math.js';
-import {
-  bestPass,
-  chooseShot,
-  goalDist,
-  decideOnBall,
-  selectPresser,
-  updateAiOffBall,
-} from './ai.js';
+import { clamp, dist, makeRng, rand, sign } from './math.js';
+import { bestPass, chooseShot, goalDist, decideOnBall, updateAiOffBall } from './ai.js';
 import { keeperSave } from './keeper.js';
 
 export class Match {
@@ -45,7 +29,6 @@ export class Match {
    */
   constructor(cfg) {
     this.cfg = cfg;
-    this.balanced = cfg.balanced ?? 1; // matches team strength
     this.seed = cfg.seed ?? Math.floor(Math.random() * 1e9);
     this.rng = makeRng(this.seed);
     this.diff = DIFFICULTY[cfg.difficulty] || DIFFICULTY.pro;
@@ -62,7 +45,6 @@ export class Match {
     this.clock = 0;
     this.duration = this.practice ? Infinity : this.minutes * 60;
     this.half = 1;
-    this.halftimeAt = this.practice ? Infinity : this.duration / 2;
 
     this.score = { home: 0, away: 0 };
     this.state = 'kickoff'; // kickoff | play | goal | halftime | fulltime
@@ -94,7 +76,6 @@ export class Match {
     this.penalty = null;
     this.penaltyActive = null;
     this._subTimer = 0;
-    this.events = [];
     this.emit = () => {};
     this.input = {
       moveX: 0,
@@ -402,7 +383,9 @@ export class Match {
    * a four-minute match still reads as football. Stoppage time shows as 45+2'.
    */
   minuteLabel() {
-    if (!Number.isFinite(this.duration)) return '∞';
+    // Practice has no clock; a dash reads as "not timed", an infinity reads as
+    // a broken display.
+    if (!Number.isFinite(this.duration)) return '—';
     const halfLen = this.duration / 2;
     const scale = 45 / halfLen;
     if (this.half === 1) {
@@ -711,10 +694,7 @@ export class Match {
     else if (action === 'finesse') this.userShoot(p, { finesse: true });
     else if (action === 'tackle') this.userTackle(p);
     else if (action === 'switch') this.switchPlayer(true);
-    else if (action === 'sub') {
-      // nothing happens quietly: tell the player why the bench stayed put
-      if (!this.doSubstitution(p.team)) this.emit('subdenied', { team: p.team });
-    }
+    else if (action === 'sub') this.doSubstitution(p.team);
   }
 
   // ------------------------------------------------------------- user acts
@@ -1764,7 +1744,7 @@ export class Match {
 
       p.triggerHeader();
       const dir = attackDir(p.team);
-      const attacking = (p.x - p.home.x * 0) * dir > -6;
+      const attacking = p.x * dir > -6;
       if (attacking) {
         const tx = targetGoalX(p.team);
         const tz = b.z * 0.35 + (Math.random() - 0.5) * 5;
@@ -1823,11 +1803,15 @@ export class Match {
   }
 
   doSubstitution(team, out = null) {
-    if (this.subsUsed[team] >= RULES.maxSubs) return false;
+    const deny = (reason) => {
+      this.emit('subdenied', { team, reason });
+      return false;
+    };
+    if (this.subsUsed[team] >= RULES.maxSubs) return deny('exhausted');
     const bench = this.bench[team];
-    if (!bench || !bench.length) return false;
+    if (!bench || !bench.length) return deny('empty');
     const player = out || tiredPlayer(this, team);
-    if (!player || player.sentOff) return false;
+    if (!player || player.sentOff) return deny('rested');
 
     let idx = bench.findIndex((b) => b.role === player.role);
     if (idx < 0) idx = bench.findIndex((b) => b.role !== 'GK');

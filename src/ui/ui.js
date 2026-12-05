@@ -4,6 +4,7 @@ import {
   GAME_MODES,
   MATCH_LENGTHS,
   QUALITY_PRESETS,
+  RULES,
 } from '../game/constants.js';
 import { clubById } from '../game/teams.js';
 import { LabelLayer } from './labels.js';
@@ -261,7 +262,7 @@ export class UI {
     this.t('fouls').textContent = `${u.fouls} – ${o.fouls}`;
     this.t('offsides').textContent = `${u.offsides} – ${o.offsides}`;
     const subs = match.subsUsed || { home: 0, away: 0 };
-    const maxSubs = 3;
+    const maxSubs = RULES.maxSubs;
     this.t('subs').textContent =
       `${maxSubs - (subs[match.userTeam] || 0)} – ${maxSubs - (subs[match.userTeam === 'home' ? 'away' : 'home'] || 0)}`;
   }

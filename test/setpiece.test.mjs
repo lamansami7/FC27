@@ -90,11 +90,13 @@ test('a free kick keeps its taker over the ball and restarts', () => {
   tick(match, 1.0);
   assert.ok(gap(taker, spot.x, spot.z) < 1.6, 'taker walked away during the pause');
 
+  // through the restart whistle
+  let guard = 0;
+  while (match.state === 'freekick' && guard++ < 300) match.tick(DT);
+  assert.equal(match.state, 'play', 'free kick pause never ended');
+
   tick(match, 3.5);
-  assert.ok(
-    gap(match.ball, spot.x, spot.z) > 0.8 || match.state !== 'play',
-    'free kick was never played',
-  );
+  assert.ok(gap(match.ball, spot.x, spot.z) > 0.8, 'free kick was never played');
 });
 
 test('half-time resets the clock to 45 and full-time keeps 90+', () => {

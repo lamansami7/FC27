@@ -426,7 +426,7 @@ export class Game {
             : club.name;
         this.ui.announce('GOAL', line, isUser ? '' : 'away', 2400);
         this.ui.feedItem(
-          `<b>${m.score.home}–${m.score.away}</b> ${data.scorer ? data.scorer.name : club.short} · ${m.minuteLabel()}`,
+          `<b>${m.score.home}–${m.score.away}</b> ${line} · ${m.minuteLabel()}`,
           isUser ? 'goal' : 'against',
         );
         // the scorer celebrates
@@ -515,7 +515,13 @@ export class Game {
         break;
       }
       case 'subdenied': {
-        this.ui.toast('No tired player to bring off yet', 1700);
+        const why =
+          data.reason === 'exhausted'
+            ? 'No substitutions left'
+            : data.reason === 'empty'
+              ? 'The bench is empty'
+              : 'No tired player to bring off yet';
+        this.ui.toast(why, 1700);
         break;
       }
       case 'punch': {

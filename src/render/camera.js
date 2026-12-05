@@ -237,9 +237,9 @@ export class MatchCamera {
       const a = this.goalOrbit + this.goalT * 0.5;
       // Stay inside the touchlines: clamping into the perimeter wall turned a
       // celebration into a close-up of a player's back against a blank slab.
-      const px = clamp(f.x + Math.sin(a) * 7.2, -PITCH.halfL + 2, PITCH.halfL - 2);
-      const pz = clamp(f.z + Math.cos(a) * 7.2, -PITCH.halfW + 2.5, PITCH.halfW - 2.5);
-      const py = 3.3 + Math.sin(this.goalT * 0.8) * 0.3;
+      const px = clamp(f.x + Math.sin(a) * 6.1, -PITCH.halfL + 2, PITCH.halfL - 2);
+      const pz = clamp(f.z + Math.cos(a) * 6.1, -PITCH.halfW + 2.5, PITCH.halfW - 2.5);
+      const py = 2.9 + Math.sin(this.goalT * 0.8) * 0.25;
       const k = 1 - Math.exp(-3.4 * dt);
       this.camera.position.x += (px - this.camera.position.x) * k;
       this.camera.position.y += (py - this.camera.position.y) * k;
