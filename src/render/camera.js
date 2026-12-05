@@ -234,18 +234,20 @@ export class MatchCamera {
     if (this.goalFocus && match.state === 'goal') {
       const f = this.goalFocus;
       this.goalT += dt;
-      const a = this.goalOrbit + this.goalT * 0.5;
-      // Stay inside the touchlines: clamping into the perimeter wall turned a
-      // celebration into a close-up of a player's back against a blank slab.
-      const px = clamp(f.x + Math.sin(a) * 6.1, -PITCH.halfL + 2, PITCH.halfL - 2);
-      const pz = clamp(f.z + Math.cos(a) * 6.1, -PITCH.halfW + 2.5, PITCH.halfW - 2.5);
-      const py = 2.9 + Math.sin(this.goalT * 0.8) * 0.25;
+      // Stand between the scorer and the centre circle, so the shot looks
+      // outward at him with the goal and the crowd behind — orbiting freely
+      // put a blank grey stand wall behind him half the time.
+      const toCentre = Math.atan2(-f.x, -f.z);
+      const a = toCentre + Math.sin(this.goalT * 0.45) * 0.32;
+      const px = clamp(f.x + Math.sin(a) * 4.7, -PITCH.halfL + 1.5, PITCH.halfL - 1.5);
+      const pz = clamp(f.z + Math.cos(a) * 4.7, -PITCH.halfW + 1.5, PITCH.halfW - 1.5);
+      const py = 2.0 + Math.sin(this.goalT * 0.8) * 0.18;
       const k = 1 - Math.exp(-3.4 * dt);
       this.camera.position.x += (px - this.camera.position.x) * k;
       this.camera.position.y += (py - this.camera.position.y) * k;
       this.camera.position.z += (pz - this.camera.position.z) * k;
       this.curLook.x += (f.x - this.curLook.x) * (1 - Math.exp(-6 * dt));
-      this.curLook.y += (1.35 - this.curLook.y) * (1 - Math.exp(-6 * dt));
+      this.curLook.y += (1.15 - this.curLook.y) * (1 - Math.exp(-6 * dt));
       this.curLook.z += (f.z - this.curLook.z) * (1 - Math.exp(-6 * dt));
       this.camera.lookAt(this.curLook);
       // keep the side rig's smoothed position in sync so nothing snaps on exit

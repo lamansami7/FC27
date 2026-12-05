@@ -62,7 +62,9 @@ around the keeper and into the far corner — use it when the near post is close
 
 ## The rules
 
-This is a full football match, not a kickabout:
+This is a full football match, not a kickabout. The pitch is enclosed by
+advertising boards, so the ball never goes out for a throw-in or a corner — it
+comes back off the hoarding and stays in play. Every other law is called:
 
 - **Fouls** — mistimed tackles and shoulder charges are judged on recklessness,
   aggression and fatigue. The referee can play an advantage if the victim keeps

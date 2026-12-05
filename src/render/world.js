@@ -51,7 +51,7 @@ export class World {
 
     // Night rain and the man in black. Both are scene-wide, so they are built
     // once and reused by every match (like the stadium itself).
-    this.rain = buildRain(this.quality === 'low' ? 700 : 1500);
+    this.rain = buildRain(this.quality === 'low' ? 900 : 2400);
     this.rain.visible = this.quality !== 'low';
     scene.add(this.rain);
     this.referee = new Referee(scene);

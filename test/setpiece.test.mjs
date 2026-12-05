@@ -124,6 +124,21 @@ test('the first half still shows stoppage time', () => {
   assert.ok(match.halfEnd > match.duration / 2);
 });
 
+test('the user can strike their own penalty with input', () => {
+  const { match, events } = makeMatch(11);
+  toPlay(match);
+  match.awardPenalty('home');
+  let guard = 0;
+  while (match.state === 'penalty' && guard++ < 300) match.tick(DT);
+  assert.equal(match.state, 'play');
+  assert.equal(match.controlled, match.penaltyActive.taker);
+
+  match.input.action = 'shoot';
+  match.input.actionPower = 0.9;
+  tick(match, 0.5);
+  assert.ok(events.some((e) => e.t === 'shot'), 'the user penalty never fired');
+});
+
 test('a sent-off player is never a pass option or the presser', () => {
   const { match } = makeMatch(10);
   toPlay(match);

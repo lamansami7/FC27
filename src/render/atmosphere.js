@@ -94,7 +94,7 @@ export function buildRain(count = 1500) {
     const x = (Math.random() - 0.5) * 240;
     const y = Math.random() * H;
     const z = (Math.random() - 0.5) * 210;
-    const l = 0.7 + Math.random() * 1.4;
+    const l = 0.35 + Math.random() * 0.55;
     const a = i * 6;
     pos[a] = x;
     pos[a + 1] = y;
@@ -137,6 +137,8 @@ export function buildRain(count = 1500) {
         p.x += sin(uTime * 0.35 + p.z * 0.09) * 0.6;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vAlpha = clamp(1.0 - (-mv.z) / 260.0, 0.1, 1.0);
+        // fades out very close to the lens, where a streak becomes a white bar
+        vAlpha *= smoothstep(1.5, 8.0, -mv.z);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -144,7 +146,7 @@ export function buildRain(count = 1500) {
       uniform vec3 uColor;
       varying float vAlpha;
       void main() {
-        gl_FragColor = vec4(uColor, vAlpha * 0.26);
+        gl_FragColor = vec4(uColor, vAlpha * 0.16);
       }
     `,
   });

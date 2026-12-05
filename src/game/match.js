@@ -606,7 +606,13 @@ export class Match {
         // Set pieces freeze in place: the taker must stay over the ball (walking
         // him to his formation spot left the restart 19m away and killed the
         // penalty), and a penalty freezes everyone where the referee placed them.
-        if (this.state === 'penalty' || (this.state === 'freekick' && p === this.setPiece?.taker)) {
+        // Celebrations freeze too: the scorer must not jog to his formation spot
+        // while the goal camera is trying to frame him.
+        if (
+          this.state === 'goal' ||
+          this.state === 'penalty' ||
+          (this.state === 'freekick' && p === this.setPiece?.taker)
+        ) {
           p.move(0, 0, false, dt);
           continue;
         }
@@ -1377,7 +1383,10 @@ export class Match {
     const taker = this.pickTaker(team, bx, bz, opts.victim);
     this.state = 'freekick';
     this.stateTimer = RULES.freeKickPause;
-    this.setPiece = { type: 'freekick', team, taker, x: bx, z: bz, indirect: !!opts.indirect };
+    // Every free kick in this league is direct: the offside restart used to be
+    // flagged "indirect" but nothing enforced a second touch, so the flag was a
+    // label that lied. A direct restart is honest and plays better.
+    this.setPiece = { type: 'freekick', team, taker, x: bx, z: bz };
 
     if (taker) {
       const dir = attackDir(team);
@@ -1404,7 +1413,7 @@ export class Match {
       }
     }
 
-    this.emit('freekick', { team, x: bx, z: bz, indirect: !!opts.indirect, player: taker });
+    this.emit('freekick', { team, x: bx, z: bz, player: taker });
   }
 
   /** Award a penalty: everybody out of the area, taker on the spot. */
@@ -1660,7 +1669,7 @@ export class Match {
       z: player.z,
       minute: this.minuteLabel(),
     });
-    this.awardFreeKick(defTeam, player.x, player.z, { indirect: true });
+    this.awardFreeKick(defTeam, player.x, player.z, {});
   }
 
   // ------------------------------------------------------------- physics
