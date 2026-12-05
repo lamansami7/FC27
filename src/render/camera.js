@@ -235,15 +235,17 @@ export class MatchCamera {
       const f = this.goalFocus;
       this.goalT += dt;
       const a = this.goalOrbit + this.goalT * 0.5;
-      const px = clamp(f.x + Math.sin(a) * 7.4, -PITCH.halfL - 2, PITCH.halfL + 2);
-      const pz = clamp(f.z + Math.cos(a) * 7.4, -PITCH.halfW - 1.4, PITCH.halfW + 1.4);
-      const py = 2.9 + Math.sin(this.goalT * 0.8) * 0.3;
+      // Stay inside the touchlines: clamping into the perimeter wall turned a
+      // celebration into a close-up of a player's back against a blank slab.
+      const px = clamp(f.x + Math.sin(a) * 7.2, -PITCH.halfL + 2, PITCH.halfL - 2);
+      const pz = clamp(f.z + Math.cos(a) * 7.2, -PITCH.halfW + 2.5, PITCH.halfW - 2.5);
+      const py = 3.3 + Math.sin(this.goalT * 0.8) * 0.3;
       const k = 1 - Math.exp(-3.4 * dt);
       this.camera.position.x += (px - this.camera.position.x) * k;
       this.camera.position.y += (py - this.camera.position.y) * k;
       this.camera.position.z += (pz - this.camera.position.z) * k;
       this.curLook.x += (f.x - this.curLook.x) * (1 - Math.exp(-6 * dt));
-      this.curLook.y += (1.2 - this.curLook.y) * (1 - Math.exp(-6 * dt));
+      this.curLook.y += (1.35 - this.curLook.y) * (1 - Math.exp(-6 * dt));
       this.curLook.z += (f.z - this.curLook.z) * (1 - Math.exp(-6 * dt));
       this.camera.lookAt(this.curLook);
       // keep the side rig's smoothed position in sync so nothing snaps on exit

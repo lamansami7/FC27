@@ -232,15 +232,15 @@ button {
   align-items: center;
   min-width: 10px;
 }
-.sb-cards .card {
+.sb-cards .booking {
   width: 6px;
   height: 9px;
   border-radius: 1.5px;
   display: block;
   box-shadow: 0 0 6px rgba(0, 0, 0, 0.4);
 }
-.sb-cards .card.y { background: #ffd166; }
-.sb-cards .card.r { background: #ff3355; }
+.sb-cards .booking.y { background: #ffd166; }
+.sb-cards .booking.r { background: #ff3355; }
 .sb-clock b { color: var(--ink); font-weight: 600; }
 .sb-clock.urgent b { color: var(--gold); }
 
@@ -355,7 +355,7 @@ button {
 .feed-item.goal { color: var(--home); border-color: var(--stroke-hot); }
 .feed-item.against { color: var(--away); border-color: rgba(255, 90, 122, 0.4); }
 .feed-item.foul { color: var(--gold); border-color: rgba(255, 209, 102, 0.35); }
-.feed-item.card { color: #ffd166; border-color: rgba(255, 209, 102, 0.5); }
+.feed-item.booking { color: #ffd166; border-color: rgba(255, 209, 102, 0.5); }
 .feed-item.offside { color: #9fb0c8; border-color: rgba(160, 190, 230, 0.3); }
 .stats-grid.compact { margin: 14px 0 18px; gap: 6px; }
 .stats-grid.compact .stat b { font-size: 17px; }

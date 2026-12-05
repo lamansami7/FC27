@@ -175,8 +175,10 @@ export const BENCH = [
   { role: 'GK', label: 'GK', num: 13 },
 ];
 
-export function makeBench(club, rng) {
-  const used = new Set();
+export function makeBench(club, rng, taken = null) {
+  // no duplicate shirts: a bench name that matches a starter produced
+  // "Ximenes > Ximenes" substitutions on the feed
+  const used = new Set(taken || []);
   return BENCH.map((slot, i) => {
     let name;
     let guard = 0;

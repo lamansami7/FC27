@@ -480,7 +480,7 @@ export class Game {
         this.ui.announce(label, `${data.player.name} · ${club.short}`, data.color === 'red' ? 'away' : '', 2400);
         this.ui.feedItem(
           `${data.color === 'red' ? '🟥' : '🟨'} ${data.player.name} · ${club.short}`,
-          data.color === 'red' ? 'against' : 'card',
+          data.color === 'red' ? 'against' : 'booking',
         );
         break;
       }
@@ -512,6 +512,10 @@ export class Game {
       }
       case 'header': {
         this.audio.kick(0.55);
+        break;
+      }
+      case 'subdenied': {
+        this.ui.toast('No tired player to bring off yet', 1700);
         break;
       }
       case 'punch': {

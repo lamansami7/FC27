@@ -119,8 +119,8 @@ export class Match {
     const rng = this.rng;
     const homeSquad = makeSquad(this.homeClub, rng, this.userHome);
     const awaySquad = makeSquad(this.awayClub, rng, !this.userHome);
-    this.bench.home = makeBench(this.homeClub, rng);
-    this.bench.away = makeBench(this.awayClub, rng);
+    this.bench.home = makeBench(this.homeClub, rng, homeSquad.map((p) => p.name));
+    this.bench.away = makeBench(this.awayClub, rng, awaySquad.map((p) => p.name));
     this.squad = { home: homeSquad, away: awaySquad };
     const diff = this.diff;
 
@@ -381,11 +381,13 @@ export class Match {
     return Number.isFinite(this.duration) ? this.duration / 2 + this.addedTime[1] : Infinity;
   }
 
-  /** End of the match, including stoppage in both halves. */
+  /**
+   * End of the match, including second-half stoppage. The clock is reset to 45'
+   * at half-time (the first half's added time is displayed, then banked), so
+   * the second half runs from duration/2 to duration, not from halfEnd.
+   */
   get fullEnd() {
-    return Number.isFinite(this.duration)
-      ? this.duration + this.addedTime[1] + this.addedTime[2]
-      : Infinity;
+    return Number.isFinite(this.duration) ? this.duration + this.addedTime[2] : Infinity;
   }
 
   /** Add time to the current half's stoppage allowance. */
@@ -489,6 +491,13 @@ export class Match {
         this.possessor = sp.taker;
         sp.taker.controlCd = 0.04;
         sp.taker.facing = Math.atan2(attackDir(sp.team), 0);
+        // hand the restart to the user when it is their free kick
+        if (sp.taker.team === this.userTeam) {
+          if (this.controlled && this.controlled !== sp.taker) this.controlled.isUser = false;
+          this.controlled = sp.taker;
+          sp.taker.isUser = true;
+          this.controlledSwitchLock = 0.8;
+        }
       }
       return;
     }
@@ -525,6 +534,8 @@ export class Match {
     }
     if (this.state === 'halftime') {
       this.half = 2;
+      // the second half kicks off at 45', not at 45'+stoppage
+      this.clock = this.duration / 2;
       // managers get their team talks in: freshen up tired legs at the break
       this.autoSubstitute('half-time');
       // whoever did not kick off the first half gets the second half
@@ -609,7 +620,14 @@ export class Match {
       }
 
       if (paused) {
-        // walk back to formation during stoppages
+        // Set pieces freeze in place: the taker must stay over the ball (walking
+        // him to his formation spot left the restart 19m away and killed the
+        // penalty), and a penalty freezes everyone where the referee placed them.
+        if (this.state === 'penalty' || (this.state === 'freekick' && p === this.setPiece?.taker)) {
+          p.move(0, 0, false, dt);
+          continue;
+        }
+        // walk back to formation during other stoppages
         const dx = p.home.x - p.x;
         const dz = p.home.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -693,7 +711,10 @@ export class Match {
     else if (action === 'finesse') this.userShoot(p, { finesse: true });
     else if (action === 'tackle') this.userTackle(p);
     else if (action === 'switch') this.switchPlayer(true);
-    else if (action === 'sub') this.doSubstitution(p.team);
+    else if (action === 'sub') {
+      // nothing happens quietly: tell the player why the bench stayed put
+      if (!this.doSubstitution(p.team)) this.emit('subdenied', { team: p.team });
+    }
   }
 
   // ------------------------------------------------------------- user acts
@@ -1461,9 +1482,15 @@ export class Match {
       gk.facing = Math.atan2(-dir, 0);
     }
 
-    if (this.controlled) this.controlled.isUser = false;
-    this.controlled = taker;
-    taker.isUser = taker.team === this.userTeam;
+    // Only hand control to the taker when he is the user's player. Doing it
+    // unconditionally made the user drive the opponent's striker from the spot.
+    if (taker.team === this.userTeam) {
+      if (this.controlled && this.controlled !== taker) this.controlled.isUser = false;
+      this.controlled = taker;
+      taker.isUser = true;
+    } else {
+      taker.isUser = false;
+    }
 
     this.penalty = { team, taker, gk };
     this.state = 'penalty';
@@ -1865,7 +1892,7 @@ export class Match {
       x: this.ball.x,
       z: this.ball.z,
       score: { ...this.score },
-      minute: Math.floor(this.clock / 60),
+      minute: this.minuteLabel(),
     });
   }
 
@@ -1882,7 +1909,8 @@ export class Match {
   fulltime() {
     if (this.state === 'fulltime') return;
     this.state = 'fulltime';
-    this.clock = this.duration;
+    // leave the clock where the referee actually stopped it: rewinding to
+    // duration hid the 90+3' finish and under-reported the match length
     this.ball.frozen = false;
     this.emit('fulltime', this.result());
   }

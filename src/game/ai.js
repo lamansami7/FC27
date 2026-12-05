@@ -36,7 +36,8 @@ function laneClear(match, fromX, fromZ, toX, toZ, team, radius = 2.2) {
 export function bestPass(match, p, maxDist = 34) {
   const team = p.team;
   const dir = dirOf(team);
-  const mates = match.players.filter((m) => m.team === team && m !== p);
+  // sent-off players are ghosts: never pass to one, never let one defend
+  const mates = match.players.filter((m) => m.team === team && m !== p && !m.sentOff);
   let best = null;
   let bestScore = -Infinity;
 
@@ -253,7 +254,7 @@ const lerp2 = (a, b, t) => a + (b - a) * t;
 function lastDefenderX(match, team) {
   let best = null;
   for (const o of match.players) {
-    if (o.team === team || o.isKeeper) continue;
+    if (o.team === team || o.isKeeper || o.sentOff) continue;
     if (best === null) best = o.x;
     else {
       const dir = dirOf(team);
@@ -414,7 +415,7 @@ export function selectPresser(match, team) {
   let best = null;
   let bestD = Infinity;
   for (const p of match.players) {
-    if (p.team !== team || p.isKeeper) continue;
+    if (p.team !== team || p.isKeeper || p.sentOff) continue;
     // weight by distance but also by how far out of position they are
     const d = dist(p.x, p.z, ball.x, ball.z);
     if (d < bestD) {

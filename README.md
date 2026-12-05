@@ -78,7 +78,8 @@ This is a full football match, not a kickabout:
   tolerance. A goal scored by a player who was offside when the ball was played
   is disallowed.
 - **Substitutions** — three per match. The manager uses the bench at half-time
-  and whenever a starter's stamina drops, and `T` makes one yourself.
+  and whenever a starter's stamina drops; `T` asks him to bring a tired starter
+  off now (if nobody needs a rest yet, the game says so).
 - **Stoppage time** — each half runs to 45 minutes plus the time added for
   goals, cards and injuries. The scoreboard shows the real clock.
 
@@ -130,8 +131,10 @@ scorer before returning to the match rig.
   kick follow-through, slide tackling, keeper dives and goal celebrations.
 - The legs are driven by **two-bone inverse kinematics**: the rig decides where
   the ankle has to be, then solves the thigh and shin backwards. Stride length
-  and cadence come from ground speed, so a planted foot covers exactly the ground
-  the body covers — no skating, and the boots stay on the grass.
+  and cadence come from ground speed, so at walking and jogging pace the planted
+  foot covers exactly the ground the body covers. A 0.82 m leg cannot stride
+  1.5 m at sprint speed, so the stride is capped at the leg's reach and the
+  residual slip at full sprint is about 20%.
 - Lathed body profiles — a torso that tapers shoulders to waist, deltoids, a
   pelvis tying the legs in, calf muscles below the knee, shaped boots and a face
   with eyes, brows, nose, mouth, ears and five hair variants.

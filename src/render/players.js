@@ -278,6 +278,20 @@ export class PlayerModel {
     pelvis.castShadow = true;
     hips.add(pelvis);
 
+    // Short legs. Without these the shorts are one flared cylinder whose flat
+    // bottom cap reads as a skirt; two open tubes over the thighs give the
+    // garment the two leg openings it should have.
+    for (const side of [-1, 1]) {
+      const shortLeg = new THREE.Mesh(
+        g('shortLeg', () => new THREE.CylinderGeometry(0.119, 0.099, 0.17, 12, 1, true)),
+        matShorts,
+      );
+      shortLeg.position.set(side * 0.105, -0.2, 0);
+      shortLeg.rotation.z = side * 0.075;
+      shortLeg.castShadow = true;
+      hips.add(shortLeg);
+    }
+
     // shorts side stripe
     for (const side of [-1, 1]) {
       const stripe = new THREE.Mesh(
@@ -346,7 +360,10 @@ export class PlayerModel {
     // corners touch the shirt rather than floating off the sides.
     const plateY = 0.35;
     const halfW = 0.135;
-    const torsoR = radiusAt(plateY);
+    // Use the widest part of the chest behind the plate: the lathe bulges at
+    // the shoulders, and a plate sized from the mid-chest alone disappeared
+    // into the shirt at its top edge.
+    const torsoR = Math.max(radiusAt(plateY - 0.15), radiusAt(plateY), radiusAt(plateY + 0.15));
     // The chest is an ellipse: x = 1.06r, z = 0.82r. Sample the real back
     // surface at the plate's outer edge and offset 5mm outward from it.
     const denom = 1.06 * torsoR;
@@ -358,7 +375,9 @@ export class PlayerModel {
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
-        pos.setZ(i, -sag * (1 - (x / halfW) ** 2));
+        // local +z becomes outward (towards the camera behind the player) after
+        // the 180° flip, so the sagitta is positive here
+        pos.setZ(i, sag * (1 - (x / halfW) ** 2));
       }
       geo.computeVertexNormals();
       return geo;
@@ -378,6 +397,10 @@ export class PlayerModel {
 
     const head = new THREE.Group();
     head.position.y = 0.71;
+    // Stylised, but not a bobblehead: the raw skull is 0.31m tall on a 1.86m
+    // body (a real head is about 0.23m), so the whole head group is scaled down
+    // as one unit. Features are children, so they follow.
+    head.scale.setScalar(0.87);
     torso.add(head);
     this.head = head;
 
@@ -682,15 +705,8 @@ export class PlayerModel {
       }
     }
 
-    // shoulder trim — a fine line under the collar, not a thick bar
-    for (const side of [-1, 1]) {
-      const trim = new THREE.Mesh(
-        new THREE.LatheGeometry(sample(0.49, 0.505, 0.008), 9, side > 0 ? 0 : Math.PI, Math.PI),
-        matAccent,
-      );
-      trim.scale.set(1.06, 1, 0.82);
-      torso.add(trim);
-    }
+    // No shoulder bar: at shoulder height a half-lathe reads as a coat hanger
+    // across the back. The collar, cuffs and kit pattern carry the design.
     void baseMat;
     void accent;
   }

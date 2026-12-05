@@ -224,8 +224,9 @@ export class UI {
     const pills = (team) => {
       const s = match.stats[team];
       let html = '';
-      for (let i = 0; i < s.yellows; i++) html += '<i class="card y"></i>';
-      for (let i = 0; i < s.reds; i++) html += '<i class="card r"></i>';
+      // `card` is the big panel component, so bookings use their own class
+      for (let i = 0; i < s.yellows; i++) html += '<i class="booking y"></i>';
+      for (let i = 0; i < s.reds; i++) html += '<i class="booking r"></i>';
       return html;
     };
     const hc = this.q('homeCards');
