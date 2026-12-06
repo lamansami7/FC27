@@ -87,6 +87,9 @@ export class Game {
     this.fpsSamples = [];
     this.renderScaleReduced = false;
     this.crowdStep = 0; // adaptive ladder: 0 = full crowd, 1 = 14k, 2 = 7k
+    this.perfAcc = 0;
+    this.perfN = 0;
+    this.perfMax = 0;
     this._lastQualityChange = 0;
     this.wallClock = 0;
     this.resultShown = false;
@@ -185,6 +188,12 @@ export class Game {
   }
 
   startMatch(cfg) {
+    // Building 22 players and swapping in their materials hitches; give the
+    // first frames a moment before the ladder judges them.
+    this.qualityWarmUntil = performance.now() + 3000;
+    this.perfAcc = 0;
+    this.perfN = 0;
+    this.perfMax = 0;
     this.audio.resume();
     this.menuMode = cfg.mode;
     this.settings = store.saveSettings({
@@ -430,9 +439,15 @@ export class Game {
     // missing"). Auto resolves to the preset this machine can run.
     const effective = q === 'auto' ? this.autoQuality : q;
     this.world.setQuality(effective);
-    // a tier change restarts the adaptive ladder from the top rung
-    this.crowdStep = 0;
+    // A tier change restarts the adaptive ladder from the top rung of THAT
+    // tier: on low the crowd is already at its floor, so resetting to 0 would
+    // let the first slow window RAISE it to 14k on exactly the machines that
+    // cannot afford it.
+    this.crowdStep = effective === 'low' ? 2 : 0;
     this._lastQualityChange = performance.now();
+    // Fresh shaders and a rebuilt crowd hitch for a moment: do not let that
+    // moment be judged as the machine's frame rate.
+    this.qualityWarmUntil = performance.now() + 3000;
     if (!opts.silent) {
       const label = effective[0].toUpperCase() + effective.slice(1);
       this.ui.toast(q === 'auto' ? `Auto · running ${effective}` : `${label} quality`, 1600);
@@ -811,10 +826,7 @@ export class Game {
     if (this.match && this.mode !== 'menu') {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      if (
-        this.settings.labels !== false &&
-        (this.world.quality !== 'low' || this.frame % 2 === 0)
-      ) {
+      if (this.settings.labels !== false && this.frame % 2 === 0) {
         this.ui.updateLabels(this.world.projectLabels(w, h));
       }
       this.ui.updateScore(this.match);
@@ -832,20 +844,31 @@ export class Game {
     // Background tabs throttle rAF to ~1fps; that is the browser sleeping, not
     // the game being slow, and must not cost the player their preset.
     if (!Number.isFinite(dt) || dt <= 0) return;
-    if (document.hidden) {
+    if (document.hidden || this.mode === 'menu') {
       this.perfAcc = 0;
       this.perfN = 0;
+      this.perfMax = 0;
       return;
     }
-    // Wall-clock window (with a frame cap so a fast machine does not sample a
-    // single frame). Frame-count windows are useless at 1fps — the exact state
-    // a misdetected weak GPU starts in — because they never fill.
-    this.perfAcc = (this.perfAcc || 0) + dt;
-    this.perfN = (this.perfN || 0) + 1;
+    // Warm-up after a match start or a quality change: shader compiles and a
+    // crowd rebuild are not the machine's steady frame rate.
+    if (performance.now() < (this.qualityWarmUntil || 0)) return;
+    // Wall-clock window, with a minimum frame count and a hitch guard: one 2.6s
+    // stall (a compile, a tab regaining focus) must not read as "0.4fps" and
+    // pin a capable laptop to the low tier. A real 1fps machine produces small
+    // dt values that are under the guard, so it still gets rescued.
+    this.perfAcc += dt;
+    this.perfN += 1;
+    this.perfMax = Math.max(this.perfMax, dt);
     if (this.perfAcc < 2.5 && this.perfN < 180) return;
-    const fps = this.perfN / this.perfAcc;
+    const frames = this.perfN;
+    const span = this.perfAcc;
+    const worst = this.perfMax;
     this.perfAcc = 0;
     this.perfN = 0;
+    this.perfMax = 0;
+    if (frames < 3 || worst > 1.5) return;
+    const fps = frames / span;
     const w = this.world;
 
     // Minimum interval between quality changes so we never oscillate.
@@ -877,7 +900,10 @@ export class Game {
         this.ui.toast('Auto quality · bloom off', 1400);
         return;
       }
-      if (this.crowdStep < 2) {
+      // The crowd rungs only make sense above the low tier, which is already
+      // at its floor: stepping them there would raise the crowd on a slow
+      // machine, the exact opposite of the point.
+      if (this.crowdStep < 2 && w.quality !== 'low') {
         this.crowdStep++;
         w.stadium.setCrowdCount(this.crowdStep === 1 ? 14000 : 7000);
         this.ui.toast(`Auto quality · crowd ${this.crowdStep === 1 ? '14k' : '7k'}`, 1400);

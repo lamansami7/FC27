@@ -107,6 +107,8 @@ test('the ball stays on screen everywhere, in every mode and both aspects', () =
     [-50, 0],
     [10, 33],
     [-10, -33],
+    [-15, 7],
+    [15, -7],
   ];
   const modes = ['broadcast', 'tv', 'closeup', 'player'];
   const aspects = [16 / 9, 9 / 16];
@@ -148,6 +150,8 @@ test('the behind-player rig keeps the ball and the player in frame', () => {
     [[40, 10], [30, 18]],
     [[10, -30], [10, -20]],
     [[0, 32], [6, 28]],
+    [[50, -29], [50, -32]],
+    [[0, 5], [0, 2]],
   ];
   for (const [[x, z], [cx, cz]] of pairs) {
     for (const aspect of [16 / 9, 9 / 16]) {

@@ -310,7 +310,9 @@ export class MatchCamera {
       // down the player's run lost the ball completely whenever he ran away
       // from it; the ball is what the player is actually playing with.
       const toBall = Math.hypot(ball.x - ctrl.x, ball.z - ctrl.z);
-      const lock = clamp((toBall - 3) / 12, 0, 0.9);
+      // Even a ball at the player's feet keeps a share of the aim: the old
+      // weight was zero inside 3 m and the ball fell off the side of the frame.
+      const lock = clamp(0.45 + toBall / 30, 0.45, 0.9);
       lookX = lerp(ctrl.x + fxDir * preset.lookAhead, ball.x, lock);
       // bias the look target away from the near touchline so the far stand is
       // in frame rather than a wall of foreground grass
@@ -325,7 +327,9 @@ export class MatchCamera {
       const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
       // Stay well clear of the end stands: past +-27m the rig would be looking
       // through the corner of the bowl.
-      desiredX = clamp(fx * 0.62, -27, 27) + lateralDrift;
+      // Portrait has a narrow horizontal FOV: follow the ball's x harder or a
+      // ball near the far touchline sits outside the frame.
+      desiredX = clamp(fx * (portrait ? 0.85 : 0.62), -27, 27) + lateralDrift;
       // 0 in the middle of the pitch, 1 on the near touchline. The landscape rig
       // has to adapt there: from a fixed touchline spot the ball ends up almost
       // under the camera and drops out of the bottom of the frame.
