@@ -136,4 +136,48 @@ test('the ball stays on screen everywhere, in every mode and both aspects', () =
   }
 });
 
+/**
+ * The behind-player rig used to stare down the player's run, which lost the
+ * ball whenever the player ran away from it. The ball and the player both have
+ * to stay in shot, in both aspects, facing towards and away from the ball.
+ */
+test('the behind-player rig keeps the ball and the player in frame', () => {
+  const pairs = [
+    [[0, 20], [8, 26]],
+    [[-35, -20], [-20, -12]],
+    [[40, 10], [30, 18]],
+    [[10, -30], [10, -20]],
+    [[0, 32], [6, 28]],
+  ];
+  for (const [[x, z], [cx, cz]] of pairs) {
+    for (const aspect of [16 / 9, 9 / 16]) {
+      for (const flip of [0, Math.PI]) {
+        const { cam, camera } = makeCamera();
+        cam.setMode('player');
+        cam.applyAspect(aspect);
+        cam.introActive = false;
+        cam.goalFocus = null;
+        const facing = Math.atan2(x - cx, z - cz) + flip;
+        const match = {
+          ball: { x, z, y: 0, vx: 0, vz: 0, speed: 0 },
+          controlled: { x: cx, z: cz, facing },
+          state: 'play',
+        };
+        for (let i = 0; i < 160; i++) cam.update(1 / 60, match);
+        camera.updateMatrixWorld(true);
+        const ball = new THREE.Vector3(x, 0.12, z).project(camera);
+        assert.ok(
+          ball.z < 1 && Math.abs(ball.x) <= 0.995 && Math.abs(ball.y) <= 0.995,
+          `player ${aspect.toFixed(2)} flip ${flip ? 1 : 0}: ball at (${x}, ${z}) projects to (${ball.x.toFixed(2)}, ${ball.y.toFixed(2)})`,
+        );
+        const guy = new THREE.Vector3(cx, 0.9, cz).project(camera);
+        assert.ok(
+          guy.z < 1 && Math.abs(guy.x) <= 1.01 && Math.abs(guy.y) <= 1.01,
+          `player ${aspect.toFixed(2)} flip ${flip ? 1 : 0}: player at (${cx}, ${cz}) projects to (${guy.x.toFixed(2)}, ${guy.y.toFixed(2)})`,
+        );
+      }
+    }
+  }
+});
+
 console.log(`\n=== PASSED === ${passed} camera tests\n`);

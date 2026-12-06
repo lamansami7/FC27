@@ -85,7 +85,6 @@ export class Game {
     this.simAccum = 0;
     this.frame = 0;
     this.fpsSamples = [];
-    this.perfSamples = [];
     this.renderScaleReduced = false;
     this.crowdStep = 0; // adaptive ladder: 0 = full crowd, 1 = 14k, 2 = 7k
     this._lastQualityChange = 0;
@@ -812,7 +811,10 @@ export class Game {
     if (this.match && this.mode !== 'menu') {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      if (this.settings.labels !== false) {
+      if (
+        this.settings.labels !== false &&
+        (this.world.quality !== 'low' || this.frame % 2 === 0)
+      ) {
         this.ui.updateLabels(this.world.projectLabels(w, h));
       }
       this.ui.updateScore(this.match);
@@ -848,8 +850,20 @@ export class Game {
 
     // Minimum interval between quality changes so we never oscillate.
     const now = performance.now();
-    if (now - this._lastQualityChange < 6000) return;
+    if (now - this._lastQualityChange < 4000) return;
     this._lastQualityChange = now;
+
+    // Pathological frame times: the machine is not "a bit slow", it is
+    // unplayable while every cheaper rung is still to be climbed. Jump straight
+    // to the low tier (materials, lights, crowd, resolution) instead of taking
+    // half a minute to walk down the ladder one rung at a time.
+    if (fps < 18 && w.quality !== 'low') {
+      w.setQuality('low');
+      this.crowdStep = 2;
+      this.renderScaleReduced = false;
+      this.ui.toast('Auto quality · low detail', 1800);
+      return;
+    }
 
     // Step down when the frame budget is missed for a sustained stretch:
     // bloom off → crowd down → render scale down → shadows off. Never fights
@@ -877,6 +891,15 @@ export class Game {
       if (w.renderer.shadowMap.enabled) {
         w.renderer.shadowMap.enabled = false;
         this.ui.toast('Auto quality · shadows off', 1400);
+        return;
+      }
+      // Everything on this tier is already as cheap as it goes and it is still
+      // short of budget: step down to the low tier, the only rung left.
+      if (w.quality !== 'low') {
+        w.setQuality('low');
+        this.crowdStep = 2;
+        this.renderScaleReduced = false;
+        this.ui.toast('Auto quality · low detail', 1800);
       }
       return;
     }

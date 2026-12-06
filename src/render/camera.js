@@ -40,7 +40,9 @@ const PRESETS = {
     mode: 'side',
   },
   player: {
-    height: 5.2,
+    // Low enough that the player himself stays in shot when the aim leans
+    // towards a ball he is running away from.
+    height: 4.4,
     back: 11,
     lateral: 0,
     lookAhead: 9,
@@ -295,14 +297,27 @@ export class MatchCamera {
       const facing = ctrl.facing;
       const fxDir = Math.sin(facing);
       const fzDir = Math.cos(facing);
-      desiredX = ctrl.x - fxDir * back * 0.75;
-      desiredZ = ctrl.z - fzDir * back * 0.75;
+      // Anchor the over-the-shoulder spot on the ball when the player is
+      // running away from it, or the rig passes straight over the ball and
+      // leaves it behind the camera.
+      const towardsBall = (ball.x - ctrl.x) * fxDir + (ball.z - ctrl.z) * fzDir;
+      const ax = towardsBall < 0 ? ball.x : ctrl.x;
+      const az = towardsBall < 0 ? ball.z : ctrl.z;
+      desiredX = ax - fxDir * back * 0.75;
+      desiredZ = az - fzDir * back * 0.75;
       desiredY = preset.height;
-      lookX = ctrl.x + fxDir * preset.lookAhead;
+      // Aim between where the player is running and the ball. Looking straight
+      // down the player's run lost the ball completely whenever he ran away
+      // from it; the ball is what the player is actually playing with.
+      const toBall = Math.hypot(ball.x - ctrl.x, ball.z - ctrl.z);
+      const lock = clamp((toBall - 3) / 12, 0, 0.9);
+      lookX = lerp(ctrl.x + fxDir * preset.lookAhead, ball.x, lock);
       // bias the look target away from the near touchline so the far stand is
       // in frame rather than a wall of foreground grass
-      lookZ = ctrl.z + fzDir * preset.lookAhead - 7;
-      lookY = 1.6;
+      lookZ = lerp(ctrl.z + fzDir * preset.lookAhead - 7, ball.z, lock);
+      // Aim low: with the aim swinging out to a distant ball, a waist-high
+      // target drops the player himself off the bottom of the frame.
+      lookY = 0.4;
     } else {
       // Side-on rig: the camera always stands OUTSIDE the touchline so the frame
       // is filled with the field rather than the near-side grass. It pans along
@@ -332,13 +347,13 @@ export class MatchCamera {
         : PITCH.halfW + 1.15;
       // Lift the landscape rig as the ball comes towards it, so the near strip
       // is a shot rather than a floor.
-      desiredY = portrait ? preset.height * 1.15 : preset.height + nearEdge * 4.5;
+      desiredY = portrait ? preset.height * 1.15 : preset.height + nearEdge * 3;
       lookX = fx + clamp(ball.vx * 0.09, -3, 3);
       // Aim a few metres past the ball, not at it: that puts the action in the
       // lower third with the pitch and the far stand above it, which is what a
       // broadcast shot looks like. The offset shrinks towards the near side,
       // which is what keeps the ball itself inside the frame.
-      const aim = (portrait ? 6 : 9) * (1 - nearEdge * 0.7);
+      const aim = (portrait ? 6 : 9) * (1 - nearEdge * 0.45);
       lookZ = clamp(fz - aim, -PITCH.halfW, PITCH.halfW);
       lookY = 1.15;
     }
