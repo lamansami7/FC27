@@ -89,7 +89,7 @@ export function judgeTackleFoul(match, attacker, victim, opts = {}) {
   // exhausted players mistime more challenges
   chance *= 1 + (1 - attacker.stamina) * 0.35;
   return {
-    foul: Math.random() < clamp(chance, 0, 0.6),
+    foul: match.rand() < clamp(chance, 0, 0.6),
     fromBehind,
     victimKeeper: !!victim.isKeeper,
   };
@@ -104,10 +104,10 @@ export function judgeTackleFoul(match, attacker, victim, opts = {}) {
  */
 export function judgeCard(match, { fromBehind = 0, lastMan = false, severity = 0 } = {}) {
   if (match.practice) return null;
-  if (lastMan && Math.random() < RULES.lastManRedChance) return 'red';
+  if (lastMan && match.rand() < RULES.lastManRedChance) return 'red';
   const yellow = RULES.yellowChance * (0.65 + fromBehind * 0.9) + severity;
-  if (Math.random() < yellow) return 'yellow';
-  if (Math.random() < RULES.redChance) return 'red';
+  if (match.rand() < yellow) return 'yellow';
+  if (match.rand() < RULES.redChance) return 'red';
   return null;
 }
 

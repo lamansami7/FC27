@@ -130,12 +130,16 @@ function placeCrowd(mesh, rows, total, rand) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-export function buildStadium(scene, renderer) {
+export function buildStadium(scene, renderer, quality = 'high') {
   const root = new THREE.Group();
   scene.add(root);
 
   const HL = PITCH.halfL;
   const HW = PITCH.halfW;
+
+  // Fewer instanced spectators on low-end machines keeps the per-frame vertex
+  // shading cost affordable without removing the crowd entirely.
+  const crowdCount = quality === 'low' ? 7000 : quality === 'medium' ? 14000 : 22000;
 
   // ---------------------------------------------------------------- pitch
   const pitchGeo = new THREE.PlaneGeometry(HL * 2 + 14, HW * 2 + 12, 1, 1);
@@ -359,8 +363,7 @@ export function buildStadium(scene, renderer) {
   const badge = buildCenterBadge();
   root.add(badge);
 
-  // crowd: ~7k instanced spectators on the rake
-  const crowdCount = 22000;
+  // crowd: instanced spectators on the rake (count scales with quality)
   const crowd = buildCrowdInstance(crowdCount, crowdPalette);
   const rand = randAt(20271129);
   const rows = 34;

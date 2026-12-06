@@ -7,6 +7,16 @@ export const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 export const randInt = (a, b) => Math.floor(rand(a, b + 1));
 export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+/** Draw a 0..1 float from a seeded RNG (deterministic sim path). */
+export function seededRand(rng) {
+  return rng();
+}
+
+/** Pick a random element from arr using a seeded RNG (deterministic sim path). */
+export function seededPick(arr, rng) {
+  return arr[Math.floor(rng() * arr.length)];
+}
+
 export const TAU = Math.PI * 2;
 
 export function wrapAngle(a) {

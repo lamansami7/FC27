@@ -1,5 +1,5 @@
 import { PITCH, PLAYER } from './constants.js';
-import { clamp, dist, rand } from './math.js';
+import { clamp, dist, lerp } from './math.js';
 import { crossPoint } from './ball.js';
 
 const T = {};
@@ -101,12 +101,12 @@ export function chooseShot(match, p, skill = 0.8) {
   const gw = PITCH.goalWidth / 2 - 0.55;
   let aimZ;
   if (gk) {
-    const side = Math.sign(p.z - gk.z) || (Math.random() < 0.5 ? -1 : 1);
+    const side = Math.sign(p.z - gk.z) || (match.rand() < 0.5 ? -1 : 1);
     aimZ = clamp(gk.z + side * (gw * 0.85), -gw, gw);
     // blend toward the opposite post based on skill + distance
-    aimZ = clamp(aimZ + (Math.random() - 0.5) * (1.6 - skill), -gw, gw);
+    aimZ = clamp(aimZ + (match.rand() - 0.5) * (1.6 - skill), -gw, gw);
   } else {
-    aimZ = (Math.random() - 0.5) * gw;
+    aimZ = (match.rand() - 0.5) * gw;
   }
   const blocked = match.players.some(
     (o) =>
@@ -117,7 +117,8 @@ export function chooseShot(match, p, skill = 0.8) {
   );
   let power = clamp(0.62 + d / 42, 0.55, 1);
   if (blocked) power = Math.min(1, power + 0.12);
-  const elevation = d < 8 ? rand(0.09, 0.2) : d < 20 ? rand(0.12, 0.26) : rand(0.16, 0.3);
+  const elevation =
+    d < 8 ? lerp(0.09, 0.2, match.rand()) : d < 20 ? lerp(0.12, 0.26, match.rand()) : lerp(0.16, 0.3, match.rand());
   return { aimZ, elevation, power, distance: d, dir };
 }
 
@@ -164,13 +165,22 @@ export function updateAiOffBall(match, p, dt, diff) {
     const carrier = possessor;
     const inFinalThird = (ball.x * dir) > PITCH.halfL * 0.3;
 
+    // How pressured the carrier is — shapes how high teammates push.
+    const carrierPressure = carrier ? pressureOn(match, carrier, team) : 0;
+
     if (p.role === 'ST') {
-      // Striker: make a real run in behind, then peel to the far post. Two
+      // Striker: responsive attacking runs. Push high into the channel behind
+      // the defence when the carrier is advanced and unpressured; check back to
+      // feet when deep or under pressure, offering a reset option. Two
       // strikers alternate near/far so they never occupy the same blade of grass.
       const phase = Math.sin(t * 0.55 + p.index * 2.4);
-      const depth = inFinalThird ? 15 : 20;
-      targetX = ball.x + dir * (depth + phase * 4);
-      targetZ = phase * (PITCH.boxWidth * 0.32) + (p.index % 2 === 0 ? -3.2 : 3.2);
+      const carrierAdvanced = inFinalThird && carrierPressure <= 1;
+      const depth = carrierAdvanced ? 14 : inFinalThird ? 7 : 20;
+      const targetZOffset = carrierAdvanced
+        ? (p.index % 2 === 0 ? -4 : 4) + phase * 2
+        : phase * (PITCH.boxWidth * 0.32) + (p.index % 2 === 0 ? -3.2 : 3.2);
+      targetX = carrier.x + dir * depth + (ball.x - carrier.x) * 0.15;
+      targetZ = carrier.z + targetZOffset;
       // don't run offside past the last man
       const lastDef = lastDefenderX(match, team);
       if (lastDef !== null) {
@@ -179,10 +189,12 @@ export function updateAiOffBall(match, p, dt, diff) {
       }
     } else if (p.role === 'LB' || p.role === 'RB') {
       // Full-back: overlap on the flank, but only when the ball is on our side.
+      // Push further upfield when the carrier is advanced and unpressured
+      // (counterattack), otherwise hold a conservative shape.
       const flank = Math.sign(p.home.z) || 1;
       const join = inFinalThird && Math.abs(ball.z - p.home.z) < 26;
-      const push = join ? 18 : 4;
-      targetX = clamp(p.home.x + dir * push + (ball.x - p.home.x) * 0.22, -PITCH.halfL + 6, PITCH.halfL - 6);
+      const push = join ? (carrierPressure <= 1 ? 22 : 14) : 4;
+      targetX = clamp(p.home.x + dir * push + (ball.x - carrier.x) * 0.25, -PITCH.halfL + 6, PITCH.halfL - 6);
       targetZ = flank * (join ? PITCH.halfW - 6 : PITCH.halfW - 12);
     } else {
       // Midfielder: offer a passing angle *beside* the carrier, pushed forward.
@@ -329,6 +341,25 @@ export function updateAiKeeper(match, p, dt, diff) {
     targetZ = clamp(cross.z, -PITCH.goalWidth / 2 + 0.6, PITCH.goalWidth / 2 - 0.6);
   }
 
+  // A through ball loose in our half heading at the mouth: rush off the line
+  // to intercept it before a striker can run onto it. Only for low rolling
+  // balls — high shots are handled by keeperSave's dive. The keeper comes out
+  // to narrow the angle or smother the ball at its feet.
+  if (
+    !match.possessor &&
+    cross &&
+    ball.y < 1.6 &&
+    ball.speed > 5 &&
+    ball.speed < 22 &&
+    Math.abs(cross.z) <= PITCH.goalWidth / 2 + 1 &&
+    cross.t > 0 &&
+    cross.t < 2.2 &&
+    fromGoal < 24
+  ) {
+    targetX = defendX + attackDir * clamp(2 + fromGoal * 0.1, 1.6, 10);
+    targetZ = clamp(cross.z, -PITCH.goalWidth / 2 - 0.6, PITCH.goalWidth / 2 + 0.6);
+  }
+
   // smother a loose ball in the six-yard box
   if (fromGoal < 13 && Math.abs(ball.z) < 13 && !match.possessor && ball.speed < 10) {
     targetX = ball.x + attackDir * 0.3;
@@ -363,15 +394,15 @@ export function decideOnBall(match, p, dt, diff) {
       (clearLook ||
         speculative ||
         inBox ||
-        (p.decisionTimer <= 0 && Math.random() < diff.aggression * 0.8))
+        (p.decisionTimer <= 0 && match.rand() < diff.aggression * 0.8))
     ) {
-      p.decisionTimer = 0.35 + Math.random() * 0.3;
+      p.decisionTimer = 0.35 + match.rand() * 0.3;
       return { type: 'shoot', shot };
     }
   }
 
   if (p.decisionTimer > 0) return null;
-  p.decisionTimer = 0.2 + Math.random() * (0.22 + diff.reaction * 0.6);
+  p.decisionTimer = 0.2 + match.rand() * (0.22 + diff.reaction * 0.6);
 
   // --- under real pressure: find a pass or get it clear ---
   if (pressure >= 2) {
@@ -385,9 +416,9 @@ export function decideOnBall(match, p, dt, diff) {
   // --- wide in the attacking third: whip a cross into the box ---
   const wide = Math.abs(p.z) > 15;
   const advanced = p.x * dir > PITCH.halfL * 0.12;
-  if (wide && advanced && pressure <= 1 && Math.random() < 0.6) {
+  if (wide && advanced && pressure <= 1 && match.rand() < 0.6) {
     const boxX = dir * (PITCH.halfL - 8);
-    const target = { x: boxX, z: clamp(-p.z * 0.35 + rand(-3, 3), -8, 8) };
+    const target = { x: boxX, z: clamp(-p.z * 0.35 + lerp(-3, 3, match.rand()), -8, 8) };
     return { type: 'cross', target };
   }
 
@@ -397,10 +428,10 @@ export function decideOnBall(match, p, dt, diff) {
     const ahead = (pass.player.x - p.x) * dir;
     const openSpace = pass.score > 6;
     // pass more often when it is progressive; otherwise carry
-    if (ahead > 2 && (openSpace || Math.random() < 0.5 + diff.accuracy * 0.3)) {
+    if (ahead > 2 && (openSpace || match.rand() < 0.5 + diff.accuracy * 0.3)) {
       return { type: 'pass', target: pass.player };
     }
-    if (pressure === 0 && ahead > 12 && Math.random() < 0.55) {
+    if (pressure === 0 && ahead > 12 && match.rand() < 0.55) {
       return { type: 'pass', target: pass.player }; // long switch
     }
   }

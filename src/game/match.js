@@ -9,11 +9,19 @@ import {
   judgeCard,
   judgeTackleFoul,
   offsideCandidates,
+  offsideLineX,
   targetGoalX,
   tiredPlayer,
 } from './rules.js';
-import { clamp, dist, makeRng, rand, sign } from './math.js';
-import { bestPass, chooseShot, goalDist, decideOnBall, updateAiOffBall } from './ai.js';
+import { clamp, dist, makeRng, lerp, sign } from './math.js';
+import {
+  bestPass,
+  chooseShot,
+  goalDist,
+  decideOnBall,
+  updateAiOffBall,
+  pressureOn,
+} from './ai.js';
 import { keeperSave } from './keeper.js';
 
 export class Match {
@@ -274,6 +282,16 @@ export class Match {
     return false;
   }
 
+  /** Draw a 0..1 float from this match's seeded RNG (deterministic sim path). */
+  rand() {
+    return this.rng();
+  }
+
+  /** Draw a float from [a, b) using this match's seeded RNG (deterministic sim path). */
+  randRange(a, b) {
+    return lerp(a, b, this.rand());
+  }
+
   // ---------------------------------------------------------------- update
   update(dt) {
     // Catch up with real elapsed time so the match never runs in slow motion
@@ -332,6 +350,16 @@ export class Match {
     this._lastDt = dt;
     this.clock += dt;
     this.ball.step(dt, this._ballEvent);
+
+    // Keep a loose ball inside the playable pitch. Board collision handles the
+    // normal case; this is a safety net so a ball never briefly sits outside
+    // the arena bounds between sub-steps.
+    const b = this.ball;
+    if (!b.inNet) {
+      b.x = clamp(b.x, -PITCH.halfL + BALL.radius, PITCH.halfL - BALL.radius);
+      b.z = clamp(b.z, -PITCH.halfW + BALL.radius, PITCH.halfW - BALL.radius);
+    }
+
     this.updatePlayers(dt, false);
     this.resolveCollisions(dt);
 
@@ -800,12 +828,16 @@ export class Match {
   userThrough(p) {
     if (this.possessor !== p || p.kickCd > 0) return;
     const dir = attackDir(p.team);
+    const line = offsideLineX(this, p.team);
     let runner = null;
     let bestScore = -Infinity;
     for (const m of this.players) {
       if (m.team !== p.team || m === p || m.isKeeper || m.sentOff) continue;
       const ahead = (m.x - p.x) * dir;
       if (ahead < 3) continue;
+      // never play a runner who is already offside — the flag would kill the
+      // attack; hold the ball or pass to feet instead
+      if (this.offsidePosition(m)) continue;
       const d = dist(p.x, p.z, m.x, m.z);
       if (d > 46) continue;
       let score = ahead * 0.5 + m.pace * 4;
@@ -898,7 +930,7 @@ export class Match {
     const elev = finesse
       ? clamp(0.09 + d * 0.002, 0.08, 0.17)
       : d < 8
-        ? 0.07 + Math.random() * 0.06
+        ? 0.07 + this.rand() * 0.06
         : clamp(0.075 + d * 0.0035 + (power - 0.7) * 0.05, 0.06, 0.3);
 
     // curl away from the keeper for a bit of style
@@ -1010,7 +1042,7 @@ export class Match {
         if (b.y > 1.85 && b.speed > 9) {
           const dir = attackDir(best.team);
           b.vx = dir * 17;
-          b.vz = b.vz * 0.3 + (Math.random() - 0.5) * 9;
+          b.vz = b.vz * 0.3 + (this.rand() - 0.5) * 9;
           b.vy = 4.6;
           b.spin = 0;
           b.lastTouch = best;
@@ -1040,7 +1072,7 @@ export class Match {
         const holder = this.possessor;
         const holderD = dist(holder.x, holder.z, b.x, b.z);
         const clearWin = bestD + 0.3 < holderD;
-        if (!clearWin || Math.random() > 0.3) return;
+        if (!clearWin || this.rand() > 0.3) return;
         this.emit('tackle', { winner: best, loser: holder, x: b.x, z: b.z });
         this.stats[best.team].tackles++;
         holder.flash = 1;
@@ -1137,7 +1169,7 @@ export class Match {
       this.emit('save', { team, player: gk, x: gk.x, z: gk.z });
     } else {
       gk.triggerKick(1);
-      this.kickBall(gk, dir, (Math.random() - 0.5) * 0.2, 20, 2.6, 0, gk.power);
+      this.kickBall(gk, dir, (this.rand() - 0.5) * 0.2, 20, 2.6, 0, gk.power);
     }
   }
 
@@ -1150,7 +1182,7 @@ export class Match {
       if (dist(attacker.x, attacker.z, b.x, b.z) < radius + 0.4) {
         const dir = sign(attacker.team === 'home' ? 1 : -1);
         b.vx += dir * 5;
-        b.vz += rand(-2, 2);
+        b.vz += this.randRange(-2, 2);
         b.lastTouch = attacker;
       }
       return false;
@@ -1158,7 +1190,7 @@ export class Match {
     const d = dist(attacker.x, attacker.z, holder.x, holder.z);
     if (d > radius + 1.7) return false;
     const diff = attacker.team === this.userTeam ? 0.78 : this.diff.aggression * 0.72;
-    const success = Math.random() < chance * (0.55 + diff * 0.5) * (1 - holder.stamina * 0.2);
+    const success = this.rand() < chance * (0.55 + diff * 0.5) * (1 - holder.stamina * 0.2);
 
     // Was it a challenge or a foul? Coming through the back of a player is far
     // more likely to be punished than a clean poke, and a failed slide is the
@@ -1184,9 +1216,9 @@ export class Match {
       holder.controlCd = 0.5;
       const dir = sign(attacker.team === 'home' ? 1 : -1);
       const b = this.ball;
-      b.vx = dir * rand(3, 8);
-      b.vz = rand(-5, 5);
-      b.vy = rand(0.5, 2.2);
+      b.vx = dir * this.randRange(3, 8);
+      b.vz = this.randRange(-5, 5);
+      b.vy = this.randRange(0.5, 2.2);
       b.lastTouch = attacker;
       this.stats[attacker.team].tackles++;
       this.emit('tackle', { winner: attacker, loser: holder, x: b.x, z: b.z });
@@ -1219,14 +1251,22 @@ export class Match {
       if (action.type === 'cross') {
         const t = action.target || {
           x: dir * (PITCH.halfL - 8),
-          z: (Math.random() - 0.5) * 9,
+          z: (this.rand() - 0.5) * 9,
         };
         const dx = t.x - p.x;
         const dz = t.z - p.z;
         const d = Math.hypot(dx, dz) || 1;
         p.triggerKick(0.8);
         this.noteKick(p);
-        this.kickBall(p, dx / d, dz / d, clamp(d * 1.1 + 6, 14, 25), 2.35, rand(-1.6, 1.6), p.power);
+        this.kickBall(
+          p,
+          dx / d,
+          dz / d,
+          clamp(d * 1.1 + 6, 14, 25),
+          2.35,
+          this.randRange(-1.6, 1.6),
+          p.power,
+        );
         this.stats[p.team].passes++;
         this.possessor = null;
         this.emit('pass', { team: p.team, player: p, x: p.x, z: p.z, cross: true });
@@ -1234,7 +1274,7 @@ export class Match {
       }
       if (action.type === 'clear') {
         p.triggerKick(1);
-        this.kickBall(p, dir, rand(-0.7, 0.7), 29, 3.4, 0, p.power);
+        this.kickBall(p, dir, this.randRange(-0.7, 0.7), 29, 3.4, 0, p.power);
         this.stats[p.team].passes++;
         this.possessor = null;
         return;
@@ -1250,7 +1290,7 @@ export class Match {
     const near = this.nearestOpponent(p);
     if (near && near.d < 6) {
       const dz = p.z - near.player.z;
-      const side = Math.sign(dz) || (Math.random() < 0.5 ? -1 : 1);
+      const side = Math.sign(dz) || (this.rand() < 0.5 ? -1 : 1);
       aimZ = clamp(p.z + side * 9, -PITCH.halfW + 5, PITCH.halfW - 5);
     }
     // don't hug the boards
@@ -1268,8 +1308,17 @@ export class Match {
   aiPass(p, target, power) {
     if (p.kickCd > 0 || !target || this.possessor !== p) return;
     const d = dist(p.x, p.z, target.x, target.z);
-    // strikers get played in behind rather than always to feet
-    const through = target.role === 'ST' && d > 12 && Math.random() < 0.34;
+    const pressure = pressureOn(this, p, p.team);
+    // strikers get played in behind rather than always to feet. On a
+    // counterattack (ball won back in our own half, no pressure) the through
+    // ball is the primary weapon — play it aggressively into the channel.
+    const counter = p.x * attackDir(p.team) < -14 && pressure === 0;
+    // never thread a through ball to a striker already caught offside
+    const through =
+      target.role === 'ST' &&
+      d > 12 &&
+      !this.offsidePosition(target) &&
+      this.rand() < (counter ? 0.8 : 0.34);
     const dir = attackDir(p.team);
     const lead = through ? 0.95 : clamp(d / 24, 0, 0.5);
     const tx = target.x + target.vx * lead + (through ? dir * 7 : 0) - p.x;
@@ -1280,8 +1329,8 @@ export class Match {
     this.noteKick(p);
     this.kickBall(
       p,
-      tx + rand(-err, err) * 2,
-      tz + rand(-err, err) * 2,
+      tx + this.randRange(-err, err) * 2,
+      tz + this.randRange(-err, err) * 2,
       sp,
       clamp(d * 0.045, 0.5, 2.4),
       0,
@@ -1302,10 +1351,10 @@ export class Match {
     this.kickBallGoal(
       p,
       shot.dir * PITCH.halfL,
-      shot.aimZ + rand(-err, err),
+      shot.aimZ + this.randRange(-err, err),
       shot.elevation,
       speed,
-      rand(-2.5, 2.5),
+      this.randRange(-2.5, 2.5),
       p.power,
     );
     const s = this.stats[p.team];
@@ -1339,8 +1388,8 @@ export class Match {
       const pd = dist(p.x, p.z, this.possessor.x, this.possessor.z);
       if (pd < PLAYER.tackleRadius + 0.7 && p.tackleCd <= 0) {
         const rate = 1.1 + this.diff.aggression * 1.9; // attempts per second
-        if (Math.random() < 1 - Math.exp(-rate * dt)) {
-          p.tackleCd = rand(0.6, 1.1);
+        if (this.rand() < 1 - Math.exp(-rate * dt)) {
+          p.tackleCd = this.randRange(0.6, 1.1);
           p.triggerTackle();
           this.attemptTackle(p, PLAYER.tackleRadius, 0.4 + this.diff.aggression * 0.35);
         }
@@ -1449,7 +1498,7 @@ export class Match {
     const boxLine = PITCH.halfL - PITCH.boxDepth - 2.4;
     for (const p of this.players) {
       if (p.sentOff || p === taker || p === gk) continue;
-      p.x = dir * (boxLine + Math.random() * 2.2);
+      p.x = dir * (boxLine + this.randRange(0, 2.2));
       p.z = clamp(p.z * 0.6, -PITCH.boxWidth / 2 + 3, PITCH.boxWidth / 2 - 3);
       p.vx = 0;
       p.vz = 0;
@@ -1511,7 +1560,7 @@ export class Match {
 
     if (taker.team !== this.userTeam && pa.t >= RULES.penaltyShootDelay && this.possessor === taker) {
       const gk = pa.gk;
-      const side = (Math.sign(-(gk?.z || 0)) || 1) * (Math.random() < 0.5 ? 1 : -1);
+      const side = (Math.sign(-(gk?.z || 0)) || 1) * (this.rand() < 0.5 ? 1 : -1);
       const aimZ = side * (PITCH.goalWidth / 2 - 0.4);
       this.aiShoot(taker, {
         dir: attackDir(pa.team),
@@ -1559,7 +1608,7 @@ export class Match {
     }
 
     const keepsBall = this.possessor && this.possessor.team === victim.team;
-    if (keepsBall && !card && Math.random() < RULES.advantageChance) {
+    if (keepsBall && !card && this.rand() < RULES.advantageChance) {
       victim.flash = 0.6;
       this.emit('advantage', {
         team: victim.team,
@@ -1630,6 +1679,22 @@ export class Match {
   }
 
   // -------------------------------------------------------------- offside
+  /**
+   * Is `p` in an offside position right now: beyond the second-last defender
+   * and beyond the ball, inside the attacking third. Tolerance forgives a
+   * boot's width so the arcade match is never decided by a toenail.
+   */
+  offsidePosition(p) {
+    const dir = attackDir(p.team);
+    const line = offsideLineX(this, p.team);
+    const b = this.ball;
+    return (
+      (p.x - line) * dir > RULES.offsideTolerance &&
+      (p.x - b.x) * dir > RULES.offsideTolerance &&
+      p.x * dir > PITCH.halfL * 0.34
+    );
+  }
+
   /** Snapshot who was offside the moment the ball was played. */
   noteKick(passer, opts = {}) {
     void opts;
@@ -1720,7 +1785,7 @@ export class Match {
           const holder = this.possessor;
           const victim = holder === a ? a : holder === b ? b : null;
           const other = victim === a ? b : victim === b ? a : null;
-          if (victim && other && victim.team !== other.team && Math.random() < 0.08) {
+          if (victim && other && victim.team !== other.team && this.rand() < 0.08) {
             this.commitFoul(other, victim, { fromBehind: 0.3, recklessness: 0.4 });
           }
         }
@@ -1756,7 +1821,7 @@ export class Match {
       const attacking = p.x * dir > -6;
       if (attacking) {
         const tx = targetGoalX(p.team);
-        const tz = b.z * 0.35 + (Math.random() - 0.5) * 5;
+        const tz = b.z * 0.35 + (this.rand() - 0.5) * 5;
         const dx = tx - b.x;
         const dz = tz - b.z;
         const len = Math.hypot(dx, dz) || 1;
@@ -1767,7 +1832,7 @@ export class Match {
         this.stats[p.team].xg += 0.07;
       } else {
         const pace = 15 + p.power * 6;
-        b.kick(dir * pace, 4.1, (Math.random() - 0.5) * 11, 0);
+        b.kick(dir * pace, 4.1, (this.rand() - 0.5) * 11, 0);
       }
       b.y = Math.max(b.y, 1.2);
       b.lastTouch = p;

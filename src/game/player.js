@@ -37,7 +37,8 @@ export class Player {
     this._sprint = false;
     this._presser = false;
     this.sprinting = false;
-    this.animPhase = Math.random() * 10;
+    // deterministic per-player phase so identical rigs never animate in lockstep
+    this.animPhase = ((this.id * 0.13) % 1) * 10;
     this.kickAnim = 0;
     this.tackleAnim = 0;
     this.diveAnim = 0;
@@ -113,6 +114,23 @@ export class Player {
 
   /** Apply a desired movement direction (unit-ish) for this frame. */
   move(dirX, dirZ, sprint, dt) {
+    // Never let a non-finite state poison the match: bail out and park the
+    // player at his home slot so the simulation keeps running.
+    if (
+      !Number.isFinite(dirX) ||
+      !Number.isFinite(dirZ) ||
+      !Number.isFinite(this.x) ||
+      !Number.isFinite(this.z) ||
+      !Number.isFinite(this.vx) ||
+      !Number.isFinite(this.vz)
+    ) {
+      this.x = this.home.x;
+      this.z = this.home.z;
+      this.vx = 0;
+      this.vz = 0;
+      return;
+    }
+
     const mag = Math.hypot(dirX, dirZ);
     this.sprinting = sprint && this.fatigue < 0.92 && mag > 0.15;
     const cap = this.maxSpeed();
