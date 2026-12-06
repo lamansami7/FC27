@@ -214,12 +214,18 @@ export class UI {
   }
 
   updateScore(match) {
-    this.q('homeScore').textContent = match.score.home;
-    this.q('awayScore').textContent = match.score.away;
-    this.q('clock').textContent = match.minuteLabel ? match.minuteLabel() : '0\'';
-    this.q('half').textContent = match.half === 1 ? '1st' : '2nd';
+    // Only touch the DOM when a value actually changed: writing the same text
+    // 60 times a second is free on a desktop and a measurable tax on a Celeron.
+    const set = (id, value) => {
+      const el = this.q(id);
+      if (el && el.textContent !== String(value)) el.textContent = value;
+    };
+    set('homeScore', match.score.home);
+    set('awayScore', match.score.away);
+    set('clock', match.minuteLabel ? match.minuteLabel() : "0'");
+    set('half', match.half === 1 ? '1st' : '2nd');
     const late = match.minute > 84 || (match.half === 1 && match.minute > 43);
-    this.scoreboard.querySelector('.sb-clock').classList.toggle('urgent', late);
+    this.scoreboard.querySelector('.sb-clock')?.classList.toggle('urgent', late);
 
     // bookings: one pill per card, so a team on three yellows is obvious
     const pills = (team) => {

@@ -22,6 +22,36 @@ import {
 const CLOUD_CONFIG = window.FC27_CONFIG || {};
 const STEP = 1 / 60;
 
+/**
+ * What will this machine actually enjoy? A Chromebook or an old laptop with an
+ * integrated GPU should start on the cheap path instead of discovering it after
+ * two minutes of 15fps. The renderer string is the strongest signal, with the
+ * core count and memory as fallbacks (Chrome often hides the GPU string).
+ */
+function detectQuality() {
+  let name = '';
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch {
+    /* WebGL is unavailable to the probe: fall through to the hardware hints */
+  }
+  const gpu = name.toLowerCase();
+  const software = /swiftshader|llvmpipe|software|microsoft basic/.test(gpu);
+  const weakGpu = /intel.*(hd|uhd) graphics (5|6)\b|celeron|pentium|mali-4|mali-t[0-9]|adreno.*[34]|powervr/.test(gpu);
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  if (software) return 'low';
+  if (weakGpu || cores <= 4 || mem <= 4) return 'low';
+  if (cores <= 6) return 'medium';
+  return 'high';
+}
+
 export class Game {
   constructor() {
     this.canvas = document.querySelector('#scene');
@@ -30,7 +60,10 @@ export class Game {
     this.audio = new GameAudio();
     this.cloud = new Cloud(CLOUD_CONFIG);
 
-    this.world = new World(this.canvas, { quality: this.settings.quality });
+    this.autoQuality = detectQuality();
+    this.world = new World(this.canvas, {
+      quality: this.settings.quality === 'auto' ? this.autoQuality : this.settings.quality,
+    });
     this.ui = new UI(this.hud);
     this.input = new Input(this.canvas, {
       stick: this.ui.stickEl,
@@ -389,21 +422,19 @@ export class Game {
   }
 
   applyQuality(q, opts = {}) {
-    const w = this.world;
     // World.setQuality owns the whole tier: pixel ratio (respecting render
-    // scale), shadow resolution, rain, crowd density and the bloom chain
-    // (created or disposed — no more "restart if bloom is missing").
-    if (q === 'low') {
-      w.setQuality('low');
-    } else if (q === 'medium') {
-      w.setQuality('medium');
-    } else {
-      // high / auto
-      w.setQuality('high');
-      if (!opts.silent) this.ui.toast('High quality', 1800);
-    }
+    // scale), shadow resolution, rain, crowd density, lights, materials and the
+    // bloom chain (created or disposed — no more "restart if bloom is
+    // missing"). Auto resolves to the preset this machine can run.
+    const effective = q === 'auto' ? this.autoQuality : q;
+    this.world.setQuality(effective);
     // a tier change restarts the adaptive ladder from the top rung
     this.crowdStep = 0;
+    this._lastQualityChange = performance.now();
+    if (!opts.silent) {
+      const label = effective[0].toUpperCase() + effective.slice(1);
+      this.ui.toast(q === 'auto' ? `Auto · running ${effective}` : `${label} quality`, 1600);
+    }
   }
 
   // ------------------------------------------------------- match events
@@ -793,7 +824,13 @@ export class Game {
    */
   qualityCheck(dt) {
     if (this.settings.quality !== 'auto') return;
-    if (!Number.isFinite(dt) || dt <= 0) return;
+    // Ignore hitches and background tabs: rAF is throttled to ~1fps when the
+    // tab is hidden, and that must not cost the player their preset.
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 0.5) return;
+    if (document.hidden) {
+      this.perfSamples.length = 0;
+      return;
+    }
     this.perfSamples.push(dt);
     if (this.perfSamples.length < 120) return;
     const avg = this.perfSamples.reduce((a, b) => a + b, 0) / this.perfSamples.length;
@@ -810,7 +847,9 @@ export class Game {
     // bloom off → crowd down → render scale down → shadows off. Never fights
     // a manual choice. The crowd rung is the cheapest big win: it removes
     // vertex/shader work without touching resolution or lighting.
-    if (fps < 44) {
+    // Below 28, not below 44: a 30 Hz panel (or a browser capping rAF at 30)
+    // reports ~30fps while being perfectly smooth, and must not be punished.
+    if (fps < 28) {
       if (w.useBloom) {
         w.setBloom(false);
         this.ui.toast('Auto quality · bloom off', 1400);

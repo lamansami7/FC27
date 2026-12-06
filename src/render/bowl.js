@@ -155,7 +155,7 @@ function buildBowl(crowdMat) {
   const HW = 34;
 
   const concrete = new THREE.MeshStandardMaterial({
-    color: 0x161d30,
+    color: 0x1f2a40,
     roughness: 0.95,
     metalness: 0.04,
     side: THREE.DoubleSide,

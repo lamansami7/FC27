@@ -89,15 +89,19 @@ comes back off the hoarding and stays in play. Every other law is called:
 
 Four rigs, cycled with `C`:
 
-- **Broadcast** (default) — the long-lens TV angle from the far touchline.
-- **Tactical** — higher and further back, the whole pitch in frame.
+- **Broadcast** (default) — the TV angle from the apron behind the touchline.
+- **Tactical** — higher and further back, most of the pitch in frame.
 - **Dynamic** — lower and closer, follows the ball into the box.
 - **Behind Player** — over-the-shoulder, trailing your controlled player.
 
-Each rig is aspect-aware. Landscape uses a long lens from the apron behind the
-touchline; portrait gets a wider vertical lens, drops a little and sits over the
-pitch instead, because from the apron the near stand wrapped around the edges of
-a narrow frame as a blank grey wall.
+The lens is solved every frame from the distance to the ball, not fixed: the
+rig keeps roughly 22 m of pitch in front of the ball, so the players stay a
+readable size (60–90 px on a laptop) instead of shrinking to specks as the ball
+runs away. An older build used a fixed 36° lens from 19 m up and framed almost
+the entire 105 m pitch — great for a tactics board, bad for playing. Each rig is
+aspect-aware: portrait drops a little and sits over the pitch instead, because
+from the apron the near stand wrapped around the edges of a narrow frame as a
+blank grey wall.
 
 The match opens on a crane shot: the camera starts low by the corner flag and
 rises to the broadcast box, inside the bowl the whole way, so the pitch and the
@@ -163,7 +167,12 @@ scorer before returning to the match rig.
 - Camera shake on tackles and goals, celebration lens push, confetti and shockwaves.
 - Nameplates projected to the DOM, so they stay crisp at any resolution and fade
   with distance.
-- Adaptive quality: the renderer drops resolution and effects if frames get slow.
+- Quality: **Auto** (the default) probes the GPU at startup and picks a preset.
+  Low drops to Lambert materials, 7k spectators instead of 22k, seven lights
+  instead of eleven, no shadows, bloom or rain, a 0.85× render scale and
+  shorter player detail — which is what lets a Celeron Chromebook hold a smooth
+  frame. Auto also steps bloom, crowd and resolution down live if the frame
+  rate stays under 28 fps, and never fights a preset you picked in Settings.
 - Synthesised audio: crowd swell, kicks by power, woodwork, whistle, goals.
 
 ## Difficulty

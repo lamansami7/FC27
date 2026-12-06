@@ -9,35 +9,34 @@ import { clamp, lerp } from '../game/math.js';
  * same preset works on a phone in portrait and a widescreen monitor.
  */
 const PRESETS = {
+  // `span` is how many metres of pitch height the lens should cover at the
+  // focal distance. It is what keeps the players a readable size: a fixed FOV
+  // from a fixed height framed the whole 105m pitch and turned every player
+  // into a speck. The update loop solves the FOV from the real distance every
+  // frame, so the ball is always framed the same size in front of it.
   broadcast: {
-    height: 19,
-    back: 11,
+    height: 11.2,
+    span: 22,
     lateral: 0.28,
-    lookAhead: 0,
-    lookUp: 2.5,
-    smoothing: 3.4,
+    smoothing: 3.6,
     fov: 36,
-    // the camera sits *behind* the action looking along -z
+    // the camera sits outside the touchline looking across the pitch
     mode: 'side',
   },
   tv: {
-    height: 21,
-    back: 9,
+    height: 15.5,
+    span: 36,
     lateral: 0.06,
-    lookAhead: 0,
-    lookUp: 1.5,
     smoothing: 2.8,
     fov: 42,
     mode: 'side',
   },
   closeup: {
-    height: 12,
-    back: 6,
+    height: 8.4,
+    span: 18,
     lateral: 0.2,
-    lookAhead: 3,
-    lookUp: 1.5,
-    smoothing: 4.2,
-    fov: 48,
+    smoothing: 4.4,
+    fov: 42,
     mode: 'side',
   },
   player: {
@@ -45,9 +44,9 @@ const PRESETS = {
     back: 11,
     lateral: 0,
     lookAhead: 9,
-    lookUp: 2.2,
     smoothing: 5.4,
     fov: 55,
+    span: 14,
     mode: 'behind',
   },
 };
@@ -177,13 +176,18 @@ export class MatchCamera {
     return { x: fx / len, z: fz / len };
   }
 
+  /** Lens that covers `span` metres at the nominal rig distance. */
+  lensFor(span, distance = 36) {
+    const fov = (2 * Math.atan(span * 0.5 / Math.max(6, distance)) * 180) / Math.PI;
+    return clamp(fov, 15, 62);
+  }
+
   applyFov() {
     const p = this.preset;
+    // Before the first frame of a mode, start from the preset's nominal lens.
+    // update() then solves the real one from the distance to the ball, which is
+    // what keeps the players a constant, readable size.
     let fov = p.fov;
-    // Portrait screens need a much wider vertical lens: at 16° horizontal the
-    // frame is a keyhole of far stand and almost no pitch. The dynamic lens in
-    // update() must modulate this base, not the raw preset, or it silently
-    // undoes the portrait widening every frame.
     if (this.aspect < 1) fov = Math.min(80, fov * (1 + (1 - this.aspect) * 0.55));
     this.baseFov = fov;
     this.camera.fov = fov;
@@ -311,9 +315,9 @@ export class MatchCamera {
       // is filled with the field rather than the near-side grass. It pans along
       // the length of the pitch with the ball and leans in for goalmouth action.
       const lateralDrift = Math.sin(performance.now() * 0.00013) * preset.lateral * 4;
-      // Stay well clear of the end stands: past +-26m the rig would be looking
+      // Stay well clear of the end stands: past +-27m the rig would be looking
       // through the corner of the bowl.
-      desiredX = clamp(fx * 0.55, -26, 26) + lateralDrift;
+      desiredX = clamp(fx * 0.62, -27, 27) + lateralDrift;
       // Sit in the apron between the touchline and the first row.
       //
       // The near stand's rake starts at z = halfW + 2.6 (36.6) and climbs
@@ -321,26 +325,21 @@ export class MatchCamera {
       // or beyond 36.6 is inside the stand, and a rig there either buries itself
       // in the near deck (blank grey wedges down both edges of the frame) or
       // clips the wall. The gap between the touchline and the front row is the
-      // only place outside the bowl, so the rig lives there and takes its
-      // height from the preset alone.
-      // Portrait sits over the pitch rather than in the apron: at a 25°
+      // only place outside the bowl, so the rig lives there.
+      // Portrait sits over the pitch rather than in the apron: at a narrow
       // horizontal FOV the near stand 2m behind the rig wrapped around the
       // frame edges as a blank grey wall. Above the pitch it is out of frame.
-      desiredZ = portrait ? PITCH.halfW - 5.5 : PITCH.halfW + 1.1;
-      // Portrait: drop the rig a little and aim closer to the near half. With
-      // a tall narrow frame, a look target 16m past the ball puts the far stand
-      // in the middle of the screen and the pitch in a strip at the bottom.
-      desiredY = portrait ? preset.height * 0.88 : preset.height;
-      lookX = fx + clamp(ball.vx * 0.1, -3.5, 3.5);
-      // look across to the far side of the pitch, not straight at the ball —
-      // that is what puts the opposite stand, its crowd and the roof in frame
-      // Portrait aims at the ball, a few metres beyond it so the action sits a
-      // touch below centre. Landscape keeps the wide "look across the pitch"
-      // framing that shows the opposite stand.
+      desiredZ = portrait ? PITCH.halfW - 5.5 : PITCH.halfW + 1.15;
+      desiredY = portrait ? preset.height * 1.15 : preset.height;
+      lookX = fx + clamp(ball.vx * 0.09, -3, 3);
+      // Aim a few metres past the ball, not at it: that puts the action in the
+      // lower third with the pitch and the far stand above it, which is what a
+      // broadcast shot looks like. Aiming 16m up the pitch (the old value) was
+      // another reason the players sat at the bottom edge of a huge frame.
       lookZ = portrait
         ? clamp(fz - 5, -PITCH.halfW, PITCH.halfW)
-        : clamp(fz * 0.5 - 16, -PITCH.halfW, PITCH.halfW);
-      lookY = (preset.lookUp ?? 3) * (portrait ? 0.8 : 1);
+        : clamp(fz - 9, -PITCH.halfW, PITCH.halfW);
+      lookY = 1.15;
     }
 
     const k = 1 - Math.exp(-preset.smoothing * dt);
@@ -370,6 +369,15 @@ export class MatchCamera {
       this.camera.position.z += this._shake.z * s;
       this.trauma *= Math.exp(-4.2 * dt);
     }
+
+    // ------------------------------------------------------------ the lens
+    // Solve the FOV from the real distance to the focus so the players keep a
+    // constant, readable size instead of shrinking as the ball runs away. This
+    // is the difference between watching the whole pitch from the roof and
+    // watching a football match.
+    const distToFocus = Math.hypot(lookX - this.cur.x, lookY - this.cur.y, lookZ - this.cur.z);
+    const span = (preset.span ?? 24) * (portrait ? 1.45 : 1);
+    this.baseFov = this.lensFor(span, distToFocus);
 
     // ------------------------------------------------- dynamic lens (speed)
     const targetFov =

@@ -15,7 +15,9 @@ export const DEFAULT_SETTINGS = {
   length: 'quick',
   camera: 'broadcast',
   audio: true,
-  quality: 'high',
+  // Auto starts every machine on a preset it can actually run; the detector
+  // picks low on weak integrated GPUs and high on a real card.
+  quality: 'auto',
   name: 'You',
 };
 

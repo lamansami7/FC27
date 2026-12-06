@@ -379,6 +379,12 @@ export function buildStadium(scene, renderer, quality = 'high') {
   stands.add(shafts);
   const motes = buildMotes(300);
   stands.add(motes);
+  // Additive, full-screen-ish effects are pure overdraw, and overdraw is what a
+  // weak integrated GPU cannot pay for. Keep them for medium and high.
+  if (quality === 'low') {
+    shafts.visible = false;
+    motes.visible = false;
+  }
   const scoreboard = buildScoreboard();
   stands.add(scoreboard);
   const tifo = buildTifo(crowdMat);
@@ -412,7 +418,7 @@ export function buildStadium(scene, renderer, quality = 'high') {
   root.add(stands);
 
   // ---------------------------------------------------------------- lights
-  const lights = buildFloodlights(root);
+  const lights = buildFloodlights(root, quality === 'low');
 
   // ---------------------------------------------------------------- atmosphere
   const sky = buildSky();
@@ -438,6 +444,7 @@ export function buildStadium(scene, renderer, quality = 'high') {
     sky,
     lights,
     haze,
+    setLightQuality: (low) => lights.userData.setQuality?.(low),
     setCrowdCount,
     // shared pulse material for every board LED strip (see World.render)
     stripMat,
@@ -805,9 +812,10 @@ function buildGoal(s) {
 
 
 
-function buildFloodlights(root) {
+function buildFloodlights(root, cheap = false) {
   const group = new THREE.Group();
   root.add(group);
+  const washes = [];
   const targets = [
     [-1, -1],
     [-1, 1],
@@ -882,11 +890,26 @@ function buildFloodlights(root) {
     wash.target.position.set(sx * 72, 12, sz * 62);
     group.add(wash);
     group.add(wash.target);
+    washes.push(wash);
   }
 
   const fill = new THREE.DirectionalLight(0x7ea8e8, 0.2);
   fill.position.set(-26, 34, -22);
   group.add(fill);
+
+  // Every extra light is another loop of work in every fragment shader. The
+  // four corner floods and the key light carry the pitch; the decorative washes
+  // and the rim fill only shape the stands, so they are the first thing to go.
+  group.userData.setQuality = (low) => {
+    for (const w of washes) w.visible = !low;
+    fill.visible = !low;
+    // With the washes off, the stands would silhouette to pure black. Ambient
+    // and hemisphere light cost almost nothing and keep the bowl readable, so
+    // the empty seats stay seats instead of holes in the night.
+    hemi.intensity = low ? 0.95 : 0.42;
+    bowlAmbient.intensity = low ? 0.62 : 0.3;
+  };
+  group.userData.setQuality(cheap);
 
   // rig poles/arms/housings and the lit panels: two draws instead of 16.
   // Lights and their targets are not meshes, so the merge leaves them alone.

@@ -58,7 +58,12 @@ export class World {
     this.referee.model.root.visible = false;
     this._excite = 0;
     this._clock = 0;
-    this._renderScale = 1;
+    // Low tier renders a little under native resolution: on an integrated GPU
+    // the fill rate is the bottleneck and a 15% cut is invisible at arm's
+    // length. The adaptive ladder can still lower it further.
+    this._renderScale = this.quality === 'low' ? 0.85 : 1;
+    this._cheapCache = new Map();
+    this._cheapActive = false;
 
     this.useBloom = false;
     this.postfx = null;
@@ -81,7 +86,10 @@ export class World {
 
     for (const p of match.players) {
       const club = p.team === 'home' ? match.homeClub : match.awayClub;
-      const model = new PlayerModel(p, club, { isUser: p.team === match.userTeam });
+      const model = new PlayerModel(p, club, {
+        isUser: p.team === match.userTeam,
+        cheap: this._cheapActive,
+      });
       model.team = p.team;
       model.isUserTeam = p.team === match.userTeam;
       this.scene.add(model.root);
@@ -90,6 +98,12 @@ export class World {
     this.match = match;
     this.ballModel.reset();
     this.matchCamera.startIntro();
+    if (this._cheapActive) {
+      for (const m of this.models) {
+        m.setLowDetail?.(true);
+        this._applyCheapTo(m.root);
+      }
+    }
 
     // the officials take the field with the players
     this.referee.model.root.visible = true;
@@ -148,7 +162,12 @@ export class World {
    * a matrix rewrite, not a rebuild).
    */
   setQuality(q) {
+    q = q === 'low' || q === 'medium' ? q : 'high';
+    const prevTier = this.quality;
     this.quality = q;
+    // A tier change resets the render scale: low renders at 85% of the display,
+    // while the adaptive ladder is free to move it further within the tier.
+    if (q !== prevTier) this._renderScale = q === 'low' ? 0.85 : 1;
 
     // pixel ratio = device cap for the tier × the render scale. Never drop a
     // manual/adaptive render scale when the tier changes.
@@ -166,6 +185,14 @@ export class World {
     if (this.rain) this.rain.visible = q !== 'low';
 
     this.stadium?.setCrowdCount?.(q === 'low' ? 7000 : q === 'medium' ? 14000 : 22000);
+    // Light count and material complexity are the other half of the low tier:
+    // Lambert keeps the colours and maps at a fraction of the PBR shader cost,
+    // and the decorative wash lights are pure per-fragment work.
+    if (this.stadium?.shafts) this.stadium.shafts.visible = q !== 'low';
+    if (this.stadium?.motes) this.stadium.motes.visible = q !== 'low';
+    this.stadium?.setLightQuality?.(q === 'low');
+    this._applyCheapMaterials(q === 'low');
+    for (const m of this.models) m.setLowDetail?.(q === 'low');
 
     // Bloom stays a high-tier feature: the fullscreen mip chain is the single
     // most expensive optional pass on low-end GPUs, and the old medium preset
@@ -209,6 +236,68 @@ export class World {
       this.postfx?.dispose();
       this.postfx = null;
       this.useBloom = false;
+    }
+  }
+
+  _cheapFor(m) {
+    if (!m || m.isShaderMaterial || m.isMeshBasicMaterial || m.isMeshLambertMaterial) return m;
+    if (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) return m;
+    let cheap = this._cheapCache.get(m.uuid);
+    if (!cheap) {
+      cheap = new THREE.MeshLambertMaterial({
+        color: m.color ? m.color.clone() : 0xffffff,
+        map: m.map ?? null,
+        emissive: m.emissive ? m.emissive.clone() : 0x000000,
+        emissiveMap: m.emissiveMap ?? null,
+        alphaMap: m.alphaMap ?? null,
+        transparent: m.transparent,
+        opacity: m.opacity,
+        alphaTest: m.alphaTest,
+        side: m.side,
+        vertexColors: m.vertexColors,
+        depthWrite: m.depthWrite,
+        blending: m.blending,
+        toneMapped: m.toneMapped,
+      });
+      this._cheapCache.set(m.uuid, cheap);
+    }
+    return cheap;
+  }
+
+  _applyCheapTo(root) {
+    root.traverse((obj) => {
+      if ((!obj.isMesh && !obj.isInstancedMesh) || obj.userData.keepMaterial) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      if (mats.some((m) => m?.isShaderMaterial)) return;
+      obj.material = Array.isArray(obj.material)
+        ? mats.map((m) => this._cheapFor(m))
+        : this._cheapFor(obj.material);
+    });
+  }
+
+  /**
+   * Swap every PBR material in the scene for a Lambert clone. On integrated and
+   * software GPUs the per-fragment cost of MeshStandardMaterial dominates the
+   * frame; Lambert keeps the colours, maps and transparency at a fraction of
+   * the shader work. Originals are parked on the mesh so high quality can come
+   * back without a rebuild.
+   */
+  _applyCheapMaterials(on) {
+    if (on === this._cheapActive) return;
+    this._cheapActive = on;
+    if (on) {
+      this.scene.traverse((obj) => {
+        if ((!obj.isMesh && !obj.isInstancedMesh) || obj.userData.keepMaterial) return;
+        if (!obj.userData.hiMat) obj.userData.hiMat = obj.material;
+      });
+      this._applyCheapTo(this.scene);
+    } else {
+      this.scene.traverse((obj) => {
+        if (obj.userData.hiMat) {
+          obj.material = obj.userData.hiMat;
+          delete obj.userData.hiMat;
+        }
+      });
     }
   }
 

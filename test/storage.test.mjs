@@ -64,7 +64,8 @@ test('settings round-trip through localStorage', () => {
   assert.equal(saved.audio, false);
   // untouched fields keep their defaults
   assert.equal(saved.camera, 'broadcast');
-  assert.equal(saved.quality, 'high');
+  // auto is the default so a weak machine starts on a preset it can run
+  assert.equal(saved.quality, 'auto');
 
   const loaded = store.getSettings();
   assert.equal(loaded.difficulty, 'legendary');

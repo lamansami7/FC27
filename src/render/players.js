@@ -25,7 +25,7 @@ import {
 const GEO = {};
 const g = (key, make) => (GEO[key] ||= make());
 
-const SKIN = [0xf3cba6, 0xe0ac7e, 0xc98d5c, 0xa4693f, 0x7d4f33, 0x5d3a25, 0xf8dcc0, 0x9c6340];
+const SKIN = [0xe6bb93, 0xd8a274, 0xc08354, 0x9d6338, 0x76492e, 0x563521, 0xefd0b0, 0x925c3a];
 const HAIR = [0x14141a, 0x2a1d14, 0x4c2f18, 0x0b0b0e, 0x8a6a3a, 0x3b2a20, 0xd9c08a, 0x6b3a1e];
 const BOOT = [0x0a0c12, 0xf2f6ff, 0x38e8b0, 0xff5a7a, 0xffd166, 0x7c5cff];
 
@@ -37,13 +37,13 @@ const TORSO = [
   [0.145, 0.0],
   [0.166, 0.05],
   [0.186, 0.13],
-  [0.206, 0.22],
-  [0.226, 0.32],
-  [0.238, 0.42],
-  [0.243, 0.5],
-  [0.216, 0.548],
-  [0.16, 0.578],
-  [0.102, 0.586],
+  [0.204, 0.22],
+  [0.222, 0.32],
+  [0.232, 0.42],
+  [0.236, 0.5],
+  [0.208, 0.548],
+  [0.154, 0.578],
+  [0.098, 0.586],
 ];
 
 const radiusAt = (y) => {
@@ -89,6 +89,20 @@ export class PlayerModel {
     this.club = club;
     this.isKeeper = player.isKeeper;
     this.opts = opts;
+    this.cosmetics = [];
+
+    // On the cheap path every material is Lambert: same colour, map and
+    // transparency, a fraction of the per-fragment work of a PBR shader.
+    // That is what makes 22 players affordable on an integrated GPU.
+    const mat = (o) => {
+      if (!opts.cheap) return new THREE.MeshStandardMaterial(o);
+      const { roughness, metalness, ...rest } = o;
+      return new THREE.MeshLambertMaterial(rest);
+    };
+    const cosmetic = (m) => {
+      this.cosmetics.push(m);
+      return m;
+    };
 
     const isGK = this.isKeeper;
     const primary = new THREE.Color(opts.primary ?? (isGK ? 0x2a3350 : club.primary));
@@ -98,43 +112,19 @@ export class PlayerModel {
     const hairColor = HAIR[(player.id * 3 + 1) % HAIR.length];
     const bootColor = BOOT[(player.id * 5) % BOOT.length];
 
-    const matSkin = new THREE.MeshStandardMaterial({
-      color: skinColor,
-      roughness: 0.72,
-      metalness: 0,
-    });
-    const matShirt = new THREE.MeshStandardMaterial({
-      color: primary,
-      roughness: 0.58,
-      metalness: 0.02,
-    });
-    const matShorts = new THREE.MeshStandardMaterial({
-      color: secondary,
-      roughness: 0.66,
-      metalness: 0.02,
-    });
-    const matSock = new THREE.MeshStandardMaterial({
-      color: primary,
-      roughness: 0.72,
-      metalness: 0,
-    });
-    const matAccent = new THREE.MeshStandardMaterial({
+    const matSkin = mat({ color: skinColor, roughness: 0.72, metalness: 0 });
+    const matShirt = mat({ color: primary, roughness: 0.58, metalness: 0.02 });
+    const matShorts = mat({ color: secondary, roughness: 0.66, metalness: 0.02 });
+    const matSock = mat({ color: primary, roughness: 0.72, metalness: 0 });
+    const matAccent = mat({
       color: accent,
       roughness: 0.45,
       metalness: 0.05,
       emissive: accent.clone().multiplyScalar(0.14),
     });
-    const matBoot = new THREE.MeshStandardMaterial({
-      color: bootColor,
-      roughness: 0.38,
-      metalness: 0.25,
-    });
-    const matHair = new THREE.MeshStandardMaterial({
-      color: hairColor,
-      roughness: 0.92,
-      metalness: 0,
-    });
-    const matEye = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.35 });
+    const matBoot = mat({ color: bootColor, roughness: 0.38, metalness: 0.25 });
+    const matHair = mat({ color: hairColor, roughness: 0.92, metalness: 0 });
+    const matEye = mat({ color: 0x14161c, roughness: 0.35 });
     this.mats = { matShirt, matShorts, matSkin, matAccent, matBoot };
 
     // ------------------------------------------------------- skeleton root
@@ -154,21 +144,33 @@ export class PlayerModel {
       hip.position.set(side * 0.101, -0.03, 0);
       hips.add(hip);
 
+      // The thigh itself is skin now; the shorts are a separate garment over
+      // it. Before, the thigh was shorts-coloured and an open-ended tube was
+      // pushed over it, which left the inside of the tube showing as a jagged
+      // dark hem.
       const thigh = new THREE.Mesh(
-        g('thigh', () => new THREE.CapsuleGeometry(0.09, 0.24, 4, 10)),
-        matShorts,
+        g('thigh', () => new THREE.CapsuleGeometry(0.082, 0.24, 4, 10)),
+        matSkin,
       );
       thigh.position.y = -0.21;
       thigh.castShadow = true;
       hip.add(thigh);
 
-      // bare lower thigh peeking out of the shorts
-      const thighSkin = new THREE.Mesh(
-        g('thighSkin', () => new THREE.CapsuleGeometry(0.073, 0.1, 3, 8)),
-        matSkin,
+      // closed, slightly flared shorts leg that swings with the thigh
+      const shortsLeg = new THREE.Mesh(
+        g('shortsLeg', () => new THREE.CylinderGeometry(0.114, 0.128, 0.24, 14)),
+        matShorts,
       );
-      thighSkin.position.y = -0.34;
-      hip.add(thighSkin);
+      shortsLeg.position.set(0, -0.145, 0);
+      shortsLeg.rotation.z = -side * 0.035;
+      shortsLeg.castShadow = true;
+      hip.add(shortsLeg);
+
+      const stripe = cosmetic(
+        new THREE.Mesh(g('shortStripe', () => new THREE.BoxGeometry(0.012, 0.17, 0.12)), matAccent),
+      );
+      stripe.position.set(side * 0.123, -0.16, 0);
+      hip.add(stripe);
 
       const knee = new THREE.Group();
       knee.position.y = -LEG.thigh;
@@ -214,10 +216,10 @@ export class PlayerModel {
       sock.castShadow = true;
       knee.add(sock);
 
-      const sockTop = new THREE.Mesh(
+      const sockTop = cosmetic(new THREE.Mesh(
         g('sockTop', () => new THREE.TorusGeometry(0.069, 0.016, 5, 12)),
         matAccent,
-      );
+      ));
       sockTop.position.y = -0.4 + 0.28;
       sockTop.rotation.x = Math.PI / 2;
       knee.add(sockTop);
@@ -236,10 +238,10 @@ export class PlayerModel {
       sole.castShadow = true;
       boot.add(sole);
 
-      const heel = new THREE.Mesh(
+      const heel = cosmetic(new THREE.Mesh(
         g('bootHeel', () => new THREE.BoxGeometry(0.085, 0.02, 0.07)),
         matBoot,
-      );
+      ));
       heel.position.set(0, -0.075, -0.055);
       boot.add(heel);
 
@@ -256,10 +258,10 @@ export class PlayerModel {
       upper.castShadow = true;
       boot.add(upper);
 
-      const lace = new THREE.Mesh(
+      const lace = cosmetic(new THREE.Mesh(
         g('bootLace', () => new THREE.BoxGeometry(0.045, 0.012, 0.09)),
         matAccent,
-      );
+      ));
       lace.position.set(0, 0.012, 0.065);
       lace.rotation.x = -0.25;
       boot.add(lace);
@@ -278,29 +280,6 @@ export class PlayerModel {
     pelvis.castShadow = true;
     hips.add(pelvis);
 
-    // Short legs. Without these the shorts are one flared cylinder whose flat
-    // bottom cap reads as a skirt; two open tubes over the thighs give the
-    // garment the two leg openings it should have.
-    for (const side of [-1, 1]) {
-      const shortLeg = new THREE.Mesh(
-        g('shortLeg', () => new THREE.CylinderGeometry(0.119, 0.099, 0.17, 12, 1, true)),
-        matShorts,
-      );
-      shortLeg.position.set(side * 0.105, -0.2, 0);
-      shortLeg.rotation.z = side * 0.075;
-      shortLeg.castShadow = true;
-      hips.add(shortLeg);
-    }
-
-    // shorts side stripe
-    for (const side of [-1, 1]) {
-      const stripe = new THREE.Mesh(
-        g('shortStripe', () => new THREE.BoxGeometry(0.02, 0.2, 0.075)),
-        matAccent,
-      );
-      stripe.position.set(side * 0.19, -0.045, 0);
-      hips.add(stripe);
-    }
 
     // ---------------------------------------------------------------- torso
     const torso = new THREE.Group();
@@ -321,15 +300,15 @@ export class PlayerModel {
 
     // deltoid caps give the silhouette real shoulders
     for (const side of [-1, 1]) {
-      const delt = new THREE.Mesh(g('deltoid', () => new THREE.SphereGeometry(0.092, 10, 8)), matShirt);
-      delt.position.set(side * 0.212, 0.455, 0);
-      delt.scale.set(1.05, 1.12, 1.02);
+      const delt = new THREE.Mesh(g('deltoid', () => new THREE.SphereGeometry(0.086, 12, 9)), matShirt);
+      delt.position.set(side * 0.203, 0.45, 0);
+      delt.scale.set(1.06, 1.12, 1.04);
       delt.castShadow = true;
       torso.add(delt);
     }
 
     if (!opts.plain) {
-      this._addKitPattern(torso, club.pattern, matShirt, new THREE.MeshStandardMaterial({
+      this._addKitPattern(torso, club.pattern, matShirt, mat({
         color: secondary,
         roughness: 0.6,
         metalness: 0.02,
@@ -346,7 +325,7 @@ export class PlayerModel {
     torso.add(collar);
 
     // number on the back
-    this.numberMat = new THREE.MeshStandardMaterial({
+    this.numberMat = mat({
       transparent: true,
       roughness: 0.62,
       metalness: 0,
@@ -386,6 +365,9 @@ export class PlayerModel {
     this.numberPlate.position.set(0, plateY, -edgeZ);
     this.numberPlate.rotation.y = Math.PI;
     this.numberPlate.renderOrder = 2;
+    // refresh() rewrites this material's map when a sub changes number, so the
+    // quality pass must not swap it for a cached clone.
+    this.numberPlate.userData.keepMaterial = true;
     torso.add(this.numberPlate);
     this.refresh();
 
@@ -428,7 +410,9 @@ export class PlayerModel {
 
     // ears
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(g('ear', () => new THREE.SphereGeometry(0.032, 7, 6)), matSkin);
+      const ear = cosmetic(
+        new THREE.Mesh(g('ear', () => new THREE.SphereGeometry(0.032, 7, 6)), matSkin),
+      );
       ear.position.set(side * 0.138, -0.004, -0.004);
       ear.scale.set(0.5, 1, 0.8);
       head.add(ear);
@@ -440,7 +424,9 @@ export class PlayerModel {
       eye.scale.set(1, 1.1, 0.55);
       head.add(eye);
 
-      const brow = new THREE.Mesh(g('brow', () => new THREE.BoxGeometry(0.045, 0.008, 0.012)), matHair);
+      const brow = cosmetic(
+        new THREE.Mesh(g('brow', () => new THREE.BoxGeometry(0.045, 0.008, 0.012)), matHair),
+      );
       brow.position.set(side * 0.052, 0.043, 0.128);
       brow.rotation.z = side * 0.14;
       head.add(brow);
@@ -451,7 +437,10 @@ export class PlayerModel {
     nose.rotation.x = Math.PI / 2;
     head.add(nose);
 
-    const mouth = new THREE.Mesh(g('mouth', () => new THREE.BoxGeometry(0.05, 0.008, 0.01)), new THREE.MeshStandardMaterial({ color: 0x7a3f3f, roughness: 0.8 }));
+    const mouth = new THREE.Mesh(
+      g('mouth', () => new THREE.BoxGeometry(0.05, 0.008, 0.01)),
+      mat({ color: 0x7a3f3f, roughness: 0.8 }),
+    );
     mouth.position.set(0, -0.068, 0.124);
     head.add(mouth);
 
@@ -461,23 +450,36 @@ export class PlayerModel {
     this.arms = [];
     for (const side of [-1, 1]) {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.245, 0.475, 0);
+      shoulder.position.set(side * 0.222, 0.442, 0);
+      shoulder.rotation.z = -side * 0.09; // arms hang a touch away from the body
       torso.add(shoulder);
 
-      const sleeve = new THREE.Mesh(
-        g('sleeve', () => new THREE.CylinderGeometry(0.095, 0.072, 0.16, 11)),
+      // rounded cap where the sleeve meets the shoulder, so the jersey does
+      // not end in a flat pad sticking out sideways
+      const shoulderCap = new THREE.Mesh(
+        g('shoulderCap', () => new THREE.SphereGeometry(0.077, 12, 9)),
         matShirt,
       );
-      sleeve.position.y = -0.055;
+      shoulderCap.position.y = 0.002;
+      shoulderCap.scale.set(1, 0.95, 0.96);
+      shoulderCap.castShadow = true;
+      shoulder.add(shoulderCap);
+
+      const sleeve = new THREE.Mesh(
+        g('sleeve', () => new THREE.CylinderGeometry(0.072, 0.085, 0.15, 12)),
+        matShirt,
+      );
+      sleeve.position.y = -0.058;
+      sleeve.scale.z = 0.94;
       sleeve.castShadow = true;
       shoulder.add(sleeve);
 
 
       // short sleeve trim
-      const cuff = new THREE.Mesh(
-        g('cuff', () => new THREE.TorusGeometry(0.073, 0.012, 5, 12)),
+      const cuff = cosmetic(new THREE.Mesh(
+        g('cuff', () => new THREE.TorusGeometry(0.08, 0.009, 5, 12)),
         matAccent,
-      );
+      ));
       cuff.position.y = -0.132;
       cuff.rotation.x = Math.PI / 2;
       shoulder.add(cuff);
@@ -544,7 +546,7 @@ export class PlayerModel {
     // soft contact shadow
     this.blob = new THREE.Mesh(
       g('blob', () => new THREE.CircleGeometry(0.46, 16).rotateX(-Math.PI / 2)),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false }),
     );
     this.blob.position.y = 0.022;
     root.add(this.blob);
@@ -567,6 +569,7 @@ export class PlayerModel {
     this.phase = Math.random();
     this.age = Math.random() * 8;
     this.speedSmooth = 0;
+    if (opts.cheap) this.setLowDetail(true);
     this.turnSmooth = 0;
     this._prevFacing = player.facing;
     this._lean = 0;
@@ -591,50 +594,90 @@ export class PlayerModel {
     this.numberMat.needsUpdate = true;
   }
 
+  /** Turn the sub-pixel details off on weak hardware. */
+  setLowDetail(on) {
+    for (const m of this.cosmetics) m.visible = !on;
+  }
+
   _addHair(head, matHair, variant) {
+    const cosmetic = (m) => {
+      this.cosmetics.push(m);
+      return m;
+    };
+    // A plain spherical cap has the same hairline all the way round, which is
+    // why the back of the head read as a receding bald patch. This cap is cut
+    // on a curve: high above the brows at the front, down to the nape at the
+    // back, and just above the ears at the sides.
     const cap = new THREE.Mesh(
-      g('hairCap', () => {
-        const geo = new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
-        geo.scale(0.95, 1.0, 0.96);
+      g('hairCap2', () => {
+        const R = 0.154;
+        const geo = new THREE.SphereGeometry(R, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.78);
+        const pos = geo.attributes.position;
+        const v = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          const az = Math.atan2(v.x, v.z);
+          // 1.02 rad at the face, ~1.57 at the temples, 2.12 at the nape:
+          // a low, even hairline across the forehead instead of a widow's peak
+          const maxTheta = 1.02 + 0.55 * (1 - Math.cos(az));
+          const r = v.length() || 1;
+          const theta = Math.acos(clamp(v.y / r, -1, 1));
+          if (theta > maxTheta) {
+            const st = Math.sin(maxTheta);
+            const ct = Math.cos(maxTheta);
+            const h = Math.hypot(v.x, v.z) || 1;
+            v.set((v.x / h) * st * R, ct * R, (v.z / h) * st * R);
+            pos.setXYZ(i, v.x, v.y, v.z);
+          }
+        }
+        geo.computeVertexNormals();
+        geo.scale(0.95, 1.02, 0.97);
         return geo;
       }),
       matHair,
     );
-    cap.position.y = 0.006;
+    cap.position.set(0, 0.004, -0.004);
     cap.castShadow = true;
     head.add(cap);
 
     if (variant === 1) {
-      // tight fade: a shorter layer beneath the cap
+      // tight fade: a thinner layer beneath the cap
       const fade = new THREE.Mesh(
-        g('hairFade', () => new THREE.SphereGeometry(0.146, 14, 10, 0, Math.PI * 2, Math.PI * 0.32, Math.PI * 0.2)),
+        g('hairFade', () => new THREE.SphereGeometry(0.148, 14, 10, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.22)),
         matHair,
       );
-      fade.position.y = 0.012;
+      fade.position.y = 0.008;
       head.add(fade);
     } else if (variant === 2) {
       // afro
-      const afro = new THREE.Mesh(g('hairAfro', () => new THREE.SphereGeometry(0.183, 14, 11)), matHair);
-      afro.position.set(0, 0.035, -0.015);
-      afro.scale.set(1, 0.92, 1);
+      const afro = cosmetic(
+        new THREE.Mesh(g('hairAfro', () => new THREE.SphereGeometry(0.178, 16, 12)), matHair),
+      );
+      afro.position.set(0, 0.028, -0.018);
+      afro.scale.set(1, 0.9, 1);
       afro.castShadow = true;
       head.add(afro);
     } else if (variant === 3) {
-      // top knot
-      const bun = new THREE.Mesh(g('hairBun', () => new THREE.SphereGeometry(0.055, 9, 7)), matHair);
-      bun.position.set(0, 0.12, -0.075);
+      // top knot, sitting on the crown rather than floating above it
+      const bun = cosmetic(
+        new THREE.Mesh(g('hairBun', () => new THREE.SphereGeometry(0.052, 10, 8)), matHair),
+      );
+      bun.position.set(0, 0.105, -0.062);
+      bun.scale.set(1, 0.85, 1);
       head.add(bun);
     } else if (variant === 4) {
       // long hair down the back
-      const long = new THREE.Mesh(
-        g('hairLong', () => {
-          const geo = new THREE.SphereGeometry(0.154, 14, 12, 0, Math.PI, 0, Math.PI * 0.75);
-          geo.scale(0.94, 1.25, 0.95);
-          return geo;
-        }),
-        matHair,
+      const long = cosmetic(
+        new THREE.Mesh(
+          g('hairLong', () => {
+            const geo = new THREE.SphereGeometry(0.156, 16, 12, 0, Math.PI, 0, Math.PI * 0.8);
+            geo.scale(0.94, 1.3, 0.98);
+            return geo;
+          }),
+          matHair,
+        ),
       );
-      long.position.set(0, -0.01, -0.01);
+      long.position.set(0, -0.012, -0.012);
       long.rotation.y = Math.PI;
       head.add(long);
     }
