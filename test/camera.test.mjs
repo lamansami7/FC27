@@ -84,4 +84,56 @@ test('screenToPitch returns a unit (never exceeding unit) vector', () => {
   assert.equal(zero.z, 0);
 });
 
+/**
+ * The camera exists to keep the ball on screen. This projects the ball at a
+ * grid of pitch positions, for every rig and both aspects, and fails if it
+ * leaves the frame or ends up behind the camera — the exact bug that made the
+ * near touchline unplayable when the lens was tightened.
+ */
+test('the ball stays on screen everywhere, in every mode and both aspects', () => {
+  const spots = [
+    [0, 0],
+    [20, 0],
+    [-20, 0],
+    [0, 20],
+    [0, -20],
+    [0, 30],
+    [0, -30],
+    [40, 28],
+    [40, -28],
+    [-40, 28],
+    [-40, -28],
+    [50, 0],
+    [-50, 0],
+    [10, 33],
+    [-10, -33],
+  ];
+  const modes = ['broadcast', 'tv', 'closeup', 'player'];
+  const aspects = [16 / 9, 9 / 16];
+  for (const mode of modes) {
+    for (const aspect of aspects) {
+      const { cam, camera } = makeCamera();
+      for (const [x, z] of spots) {
+        cam.setMode(mode);
+        cam.applyAspect(aspect);
+        cam.introActive = false;
+        cam.goalFocus = null;
+        const match = {
+          ball: { x, z, y: 0, vx: 0, vz: 0, speed: 0 },
+          controlled: null,
+          state: 'play',
+        };
+        for (let i = 0; i < 160; i++) cam.update(1 / 60, match);
+        camera.updateMatrixWorld(true);
+        const v = new THREE.Vector3(x, 0.12, z).project(camera);
+        assert.ok(v.z < 1, `${mode} ${aspect.toFixed(2)}: ball at (${x}, ${z}) is behind the camera`);
+        assert.ok(
+          Math.abs(v.x) <= 0.995 && Math.abs(v.y) <= 0.995,
+          `${mode} ${aspect.toFixed(2)}: ball at (${x}, ${z}) projects to (${v.x.toFixed(2)}, ${v.y.toFixed(2)})`,
+        );
+      }
+    }
+  }
+});
+
 console.log(`\n=== PASSED === ${passed} camera tests\n`);

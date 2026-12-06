@@ -101,6 +101,12 @@ export class World {
     if (this._cheapActive) {
       for (const m of this.models) {
         m.setLowDetail?.(true);
+        // Park the PBR originals before swapping, exactly like the scene-wide
+        // pass, so setQuality('high') can restore them without a rebuild.
+        m.root.traverse((o) => {
+          if ((!o.isMesh && !o.isInstancedMesh) || o.userData.keepMaterial) return;
+          if (!o.userData.hiMat) o.userData.hiMat = o.material;
+        });
         this._applyCheapTo(m.root);
       }
     }

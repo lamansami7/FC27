@@ -43,7 +43,10 @@ function detectQuality() {
   }
   const gpu = name.toLowerCase();
   const software = /swiftshader|llvmpipe|software|microsoft basic/.test(gpu);
-  const weakGpu = /intel.*(hd|uhd) graphics (5|6)\b|celeron|pentium|mali-4|mali-t[0-9]|adreno.*[34]|powervr/.test(gpu);
+  const weakGpu =
+    /intel.*(hd|uhd) graphics [2-9]|celeron|pentium|atom|mali-[4t]|adreno.*[2-5]|powervr|radeon r[2-5]/.test(
+      gpu,
+    );
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
   if (software) return 'low';
@@ -824,18 +827,23 @@ export class Game {
    */
   qualityCheck(dt) {
     if (this.settings.quality !== 'auto') return;
-    // Ignore hitches and background tabs: rAF is throttled to ~1fps when the
-    // tab is hidden, and that must not cost the player their preset.
-    if (!Number.isFinite(dt) || dt <= 0 || dt > 0.5) return;
+    // Background tabs throttle rAF to ~1fps; that is the browser sleeping, not
+    // the game being slow, and must not cost the player their preset.
+    if (!Number.isFinite(dt) || dt <= 0) return;
     if (document.hidden) {
-      this.perfSamples.length = 0;
+      this.perfAcc = 0;
+      this.perfN = 0;
       return;
     }
-    this.perfSamples.push(dt);
-    if (this.perfSamples.length < 120) return;
-    const avg = this.perfSamples.reduce((a, b) => a + b, 0) / this.perfSamples.length;
-    this.perfSamples.length = 0;
-    const fps = 1 / avg;
+    // Wall-clock window (with a frame cap so a fast machine does not sample a
+    // single frame). Frame-count windows are useless at 1fps — the exact state
+    // a misdetected weak GPU starts in — because they never fill.
+    this.perfAcc = (this.perfAcc || 0) + dt;
+    this.perfN = (this.perfN || 0) + 1;
+    if (this.perfAcc < 2.5 && this.perfN < 180) return;
+    const fps = this.perfN / this.perfAcc;
+    this.perfAcc = 0;
+    this.perfN = 0;
     const w = this.world;
 
     // Minimum interval between quality changes so we never oscillate.
@@ -875,7 +883,7 @@ export class Game {
 
     // Step back up when performance is comfortably above budget, in the order
     // the ladder was climbed down (cheap, safe rungs first on the way back).
-    if (fps > 58) {
+    if (fps > 58 && w.quality !== 'low') {
       if (this.renderScaleReduced) {
         this.renderScaleReduced = false;
         if (typeof w.setRenderScale === 'function') w.setRenderScale(1);

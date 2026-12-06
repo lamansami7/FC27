@@ -5,15 +5,15 @@ import { clamp, lerp } from '../game/math.js';
 /**
  * Camera presets.
  *
- * `height` and `back` are in pitch units. `zoom` scales the whole rig so the
- * same preset works on a phone in portrait and a widescreen monitor.
+ * `height`, `back` and `span` are in pitch units. `span` is how many metres of
+ * pitch the lens should cover at the focal distance: it is what keeps the
+ * players a readable size. A fixed FOV from a fixed height framed the whole
+ * 105m pitch and turned every player into a speck, so the update loop solves
+ * the lens from the real distance to the ball every frame. `fov` is only the
+ * starting value for a mode (and for the portrait widening) before that first
+ * solve.
  */
 const PRESETS = {
-  // `span` is how many metres of pitch height the lens should cover at the
-  // focal distance. It is what keeps the players a readable size: a fixed FOV
-  // from a fixed height framed the whole 105m pitch and turned every player
-  // into a speck. The update loop solves the FOV from the real distance every
-  // frame, so the ball is always framed the same size in front of it.
   broadcast: {
     height: 11.2,
     span: 22,
@@ -68,14 +68,12 @@ export class MatchCamera {
     /** the scorer, orbited by the celebration camera */
     this.goalFocus = null;
     this.goalT = 0;
-    this.goalOrbit = 0;
     /** trauma-based shake: squared in the shaker for a punchy falloff */
     this.trauma = 0;
     this.shakeTime = 0;
 
     this.introActive = true;
     this.introT = 0;
-    this.introOrbit = -Math.PI * 0.8;
 
     this.aspect = 16 / 9;
     this._v = new THREE.Vector3();
@@ -105,7 +103,6 @@ export class MatchCamera {
   startIntro() {
     this.introActive = true;
     this.introT = 0;
-    this.introOrbit = -Math.PI * 0.85;
     // The old sweep started outside the bowl and flew in over the roof: the
     // opaque shell filled the frame with black wall for the first seconds.
     // Start low by the corner flag instead, inside the bowl, and crane up.
@@ -130,10 +127,6 @@ export class MatchCamera {
     if (focus) {
       this.goalFocus = focus;
       this.goalT = 0;
-      this.goalOrbit = Math.atan2(
-        this.camera.position.x - focus.x,
-        this.camera.position.z - focus.z,
-      );
     }
   }
 
@@ -318,6 +311,10 @@ export class MatchCamera {
       // Stay well clear of the end stands: past +-27m the rig would be looking
       // through the corner of the bowl.
       desiredX = clamp(fx * 0.62, -27, 27) + lateralDrift;
+      // 0 in the middle of the pitch, 1 on the near touchline. The landscape rig
+      // has to adapt there: from a fixed touchline spot the ball ends up almost
+      // under the camera and drops out of the bottom of the frame.
+      const nearEdge = clamp((fz - (PITCH.halfW - 20)) / 20, 0, 1);
       // Sit in the apron between the touchline and the first row.
       //
       // The near stand's rake starts at z = halfW + 2.6 (36.6) and climbs
@@ -326,19 +323,23 @@ export class MatchCamera {
       // in the near deck (blank grey wedges down both edges of the frame) or
       // clips the wall. The gap between the touchline and the front row is the
       // only place outside the bowl, so the rig lives there.
-      // Portrait sits over the pitch rather than in the apron: at a narrow
-      // horizontal FOV the near stand 2m behind the rig wrapped around the
-      // frame edges as a blank grey wall. Above the pitch it is out of frame.
-      desiredZ = portrait ? PITCH.halfW - 5.5 : PITCH.halfW + 1.15;
-      desiredY = portrait ? preset.height * 1.15 : preset.height;
+      //
+      // Portrait sits over the pitch and follows the ball in z, staying on the
+      // near side of it: a fixed z put the near fifth of the pitch behind the
+      // camera entirely.
+      desiredZ = portrait
+        ? clamp(fz + 13, -PITCH.halfW + 4, PITCH.halfW + 2)
+        : PITCH.halfW + 1.15;
+      // Lift the landscape rig as the ball comes towards it, so the near strip
+      // is a shot rather than a floor.
+      desiredY = portrait ? preset.height * 1.15 : preset.height + nearEdge * 4.5;
       lookX = fx + clamp(ball.vx * 0.09, -3, 3);
       // Aim a few metres past the ball, not at it: that puts the action in the
       // lower third with the pitch and the far stand above it, which is what a
-      // broadcast shot looks like. Aiming 16m up the pitch (the old value) was
-      // another reason the players sat at the bottom edge of a huge frame.
-      lookZ = portrait
-        ? clamp(fz - 5, -PITCH.halfW, PITCH.halfW)
-        : clamp(fz - 9, -PITCH.halfW, PITCH.halfW);
+      // broadcast shot looks like. The offset shrinks towards the near side,
+      // which is what keeps the ball itself inside the frame.
+      const aim = (portrait ? 6 : 9) * (1 - nearEdge * 0.7);
+      lookZ = clamp(fz - aim, -PITCH.halfW, PITCH.halfW);
       lookY = 1.15;
     }
 

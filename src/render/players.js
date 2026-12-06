@@ -91,14 +91,11 @@ export class PlayerModel {
     this.opts = opts;
     this.cosmetics = [];
 
-    // On the cheap path every material is Lambert: same colour, map and
-    // transparency, a fraction of the per-fragment work of a PBR shader.
-    // That is what makes 22 players affordable on an integrated GPU.
-    const mat = (o) => {
-      if (!opts.cheap) return new THREE.MeshStandardMaterial(o);
-      const { roughness, metalness, ...rest } = o;
-      return new THREE.MeshLambertMaterial(rest);
-    };
+    // Materials are always built as PBR here. The World's cheap pass swaps the
+    // whole rig to Lambert when the machine needs it and parks the originals on
+    // each mesh, so a later switch back to high restores them — building
+    // Lambert directly here left the players flat even after going back to high.
+    const mat = (o) => new THREE.MeshStandardMaterial(o);
     const cosmetic = (m) => {
       this.cosmetics.push(m);
       return m;
