@@ -3,11 +3,11 @@ import { makeBallTexture } from './materials.js';
 import {
   LEG,
   gaitMath,
-  gaitProfile,
-  idlePose,
+  gaitProfileInto,
+  idlePoseInto,
   kickFoot,
-  legCycle,
-  solveLegIK,
+  legCycleInto,
+  solveLegIKInto,
 } from './gait.js';
 
 /**
@@ -572,6 +572,15 @@ export class PlayerModel {
     this._lean = 0;
     this._kickWas = 0;
     this._jump = 0;
+
+    // Scratch objects for the per-frame gait solve. The rig runs ~4 IK solves
+    // and 5 gait evaluations per frame; allocating fresh objects for those was
+    // ~200 throwaway allocations per frame across a 23-rig scene.
+    this._profile = { speed: 0, run: 0, cadence: 0, duty: 0, cycleHz: 0, strideLength: 0, amp: 0, lift: 0, drop: 0 };
+    this._idle = { shiftZ: 0, shiftX: 0, breath: 0, sway: 0 };
+    this._cyc = { z: 0, lift: 0, contact: false, stanceT: 0, swingT: 0, roll: 0 };
+    this._solA = { hip: 0, knee: 0, reach: 0, d: 0 };
+    this._solB = { hip: 0, knee: 0, reach: 0, d: 0 };
   }
 
   /** Redraw the shirt number (after a substitution). */
@@ -730,7 +739,7 @@ export class PlayerModel {
     const rawSpeed = p.speed;
     this.speedSmooth += (rawSpeed - this.speedSmooth) * Math.min(1, dt * 12);
     const speed = this.speedSmooth;
-    const profile = gaitProfile(speed);
+    const profile = gaitProfileInto(this._profile, speed);
     const run = profile.run;
 
     // turn rate drives the bank into a corner
@@ -752,7 +761,7 @@ export class PlayerModel {
     }
 
     // ------------------------------------------------------------ skeleton
-    const idle = idlePose(this.age, p.id * 1.7);
+    const idle = idlePoseInto(this._idle, this.age, p.id * 1.7);
     const bob = Math.cos(this.phase * Math.PI * 4) * 0.014 * run;
     const hipY = LEG.hip + 0.03 - profile.drop + bob + idle.breath;
 
@@ -761,11 +770,11 @@ export class PlayerModel {
     const moveBlend = clamp01(speed / 1.1);
 
     const setLeg = (leg, phase, zOffset = 0, extraLift = 0, toe = 0) => {
-      const cyc = legCycle(phase, profile);
+      const cyc = legCycleInto(this._cyc, phase, profile);
       const z = lerp(0.015 * leg.side, cyc.z + zOffset, moveBlend);
       const lift = cyc.lift * moveBlend + extraLift;
       const targetY = -(hipY - 0.03 - (LEG.ankle + lift));
-      const sol = solveLegIK(z, targetY);
+      const sol = solveLegIKInto(this._solA, z, targetY);
       leg.hip.rotation.x = sol.hip;
       leg.knee.rotation.x = sol.knee;
       leg.ankle.rotation.x = -(sol.hip + sol.knee) + cyc.roll * moveBlend + toe;
@@ -783,14 +792,14 @@ export class PlayerModel {
       const leg = this.legs[p.kickLeg || 0];
       const other = this.legs[(p.kickLeg || 0) ? 0 : 1];
       const targetY = -(hipY - 0.03 - (LEG.ankle + strike.lift));
-      const sol = solveLegIK(strike.z, targetY);
+      const sol = solveLegIKInto(this._solA, strike.z, targetY);
       leg.hip.rotation.x = sol.hip;
       leg.knee.rotation.x = sol.knee;
       leg.ankle.rotation.x = -(sol.hip + sol.knee) + strike.toe;
 
       // plant the standing foot just behind the ball
       const plantY = -(hipY - 0.03 - LEG.ankle);
-      const plant = solveLegIK(-0.16, plantY);
+      const plant = solveLegIKInto(this._solB, -0.16, plantY);
       other.hip.rotation.x = plant.hip;
       other.knee.rotation.x = plant.knee;
       other.ankle.rotation.x = -(plant.hip + plant.knee);
@@ -819,11 +828,11 @@ export class PlayerModel {
       const lead = this.legs[0];
       const trail = this.legs[1];
       const groundY = -(hipY - 0.36 * k - 0.03 - (LEG.ankle + 0.02));
-      const s1 = solveLegIK(0.62 * k + 0.1, groundY);
+      const s1 = solveLegIKInto(this._solA, 0.62 * k + 0.1, groundY);
       lead.hip.rotation.x = s1.hip;
       lead.knee.rotation.x = s1.knee;
       lead.ankle.rotation.x = -(s1.hip + s1.knee) + 0.25;
-      const s2 = solveLegIK(-0.34, groundY + 0.18);
+      const s2 = solveLegIKInto(this._solB, -0.34, groundY + 0.18);
       trail.hip.rotation.x = s2.hip;
       trail.knee.rotation.x = s2.knee;
       trail.ankle.rotation.x = -(s2.hip + s2.knee);
@@ -849,7 +858,7 @@ export class PlayerModel {
       });
       this.legs.forEach((leg) => {
         const targetY = -(hipY - 0.03 - (LEG.ankle + 0.3 * k));
-        const s = solveLegIK(0.24 * k, targetY);
+        const s = solveLegIKInto(this._solA, 0.24 * k, targetY);
         leg.hip.rotation.x = s.hip;
         leg.knee.rotation.x = s.knee;
         leg.ankle.rotation.x = -(s.hip + s.knee);
@@ -1002,7 +1011,15 @@ export class BallModel {
     );
     this.trail.frustumCulled = false;
     scene.add(this.trail);
-    this.points = [];
+    // Ring buffer of trail points. Preallocated so a struck ball does not
+    // allocate (and later GC) a Vector3 per point per frame; `_start` is the
+    // newest point and the buffer walks backwards from there.
+    this._pts = new Array(N);
+    for (let i = 0; i < N; i++) this._pts[i] = new THREE.Vector3();
+    this._start = 0;
+    this._count = 0;
+    // last point count uploaded, so unchanged attributes are not re-sent
+    this._lastN = -1;
     this._axis = new THREE.Vector3();
     this._side = new THREE.Vector3();
     this._dir = new THREE.Vector3();
@@ -1029,21 +1046,39 @@ export class BallModel {
     this.glow.scale.setScalar(1 + Math.min(v / 38, 1) * 0.55);
 
     if (v > 13 || Math.abs(ball.vy) > 8) {
-      this.points.unshift(new THREE.Vector3(ball.x, ball.y, ball.z));
-      if (this.points.length > this.trailN) this.points.pop();
-    } else if (this.points.length) {
-      this.points.pop();
+      // push a new newest point, dropping the oldest when the buffer is full
+      this._start = (this._start - 1 + this.trailN) % this.trailN;
+      this._pts[this._start].set(ball.x, ball.y, ball.z);
+      if (this._count < this.trailN) this._count++;
+    } else if (this._count) {
+      this._count--;
     }
-    const n = this.points.length;
+
+    const n = this._count;
+    if (n === 0) {
+      // Idle most of the time: do not touch the GPU buffers at all.
+      if (this._lastN !== 0) {
+        this.trail.geometry.setDrawRange(0, 0);
+        this._lastN = 0;
+      }
+      return;
+    }
+
+    const at = (i) => this._pts[(this._start + i) % this.trailN];
     const colAttr = this.trail.geometry.attributes.color;
+    const alphaAttr = this.trail.geometry.attributes.aAlpha;
     const camPos = this._camPos || (this._camPos = new THREE.Vector3());
     if (this.camera) camPos.copy(this.camera.position);
     else camPos.set(0, 20, 0);
 
+    // Alpha and colour are a pure function of the index within the current
+    // point count, so they only change when a point is added or removed.
+    const countChanged = n !== this._lastN;
+
     for (let i = 0; i < n; i++) {
-      const p = this.points[i];
-      const q = this.points[Math.min(i + 1, n - 1)];
-      const pr = this.points[Math.max(i - 1, 0)];
+      const p = at(i);
+      const q = at(Math.min(i + 1, n - 1));
+      const pr = at(Math.max(i - 1, 0));
 
       this._dir.set(q.x - pr.x, q.y - pr.y, q.z - pr.z);
       if (this._dir.lengthSq() < 1e-8) this._dir.set(0, 0, 1);
@@ -1062,22 +1097,27 @@ export class BallModel {
       this.trailPos[b * 3 + 1] = p.y - this._side.y * w;
       this.trailPos[b * 3 + 2] = p.z - this._side.z * w;
 
-      const alpha = Math.pow(f, 1.6) * 0.85;
-      this.trailAlpha[a] = alpha;
-      this.trailAlpha[b] = alpha;
-      const c = 0.55 + f * 0.45;
-      colAttr.array[a * 3] = c * 0.66;
-      colAttr.array[a * 3 + 1] = c;
-      colAttr.array[a * 3 + 2] = c * 0.92;
-      colAttr.array[b * 3] = c * 0.66;
-      colAttr.array[b * 3 + 1] = c;
-      colAttr.array[b * 3 + 2] = c * 0.92;
+      if (countChanged) {
+        const alpha = Math.pow(f, 1.6) * 0.85;
+        this.trailAlpha[a] = alpha;
+        this.trailAlpha[b] = alpha;
+        const c = 0.55 + f * 0.45;
+        colAttr.array[a * 3] = c * 0.66;
+        colAttr.array[a * 3 + 1] = c;
+        colAttr.array[a * 3 + 2] = c * 0.92;
+        colAttr.array[b * 3] = c * 0.66;
+        colAttr.array[b * 3 + 1] = c;
+        colAttr.array[b * 3 + 2] = c * 0.92;
+      }
     }
 
     this.trail.geometry.setDrawRange(0, Math.max(0, (n - 1) * 6));
     this.trail.geometry.attributes.position.needsUpdate = true;
-    this.trail.geometry.attributes.aAlpha.needsUpdate = true;
-    this.trail.geometry.attributes.color.needsUpdate = true;
+    if (countChanged) {
+      alphaAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      this._lastN = n;
+    }
     this.trail.material.opacity = Math.min(0.9, 0.15 + v / 46);
   }
 
@@ -1086,7 +1126,9 @@ export class BallModel {
   }
 
   reset() {
-    this.points.length = 0;
+    this._start = 0;
+    this._count = 0;
+    this._lastN = -1;
     this.trail.geometry.setDrawRange(0, 0);
   }
 }

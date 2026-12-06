@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes } from './merge.js';
 
 /**
  * Volumetric floodlight shafts.
@@ -241,6 +242,8 @@ export function buildScoreboard() {
     { pos: [size / 2 + 0.06, 0, 0], rot: [0, Math.PI / 2, 0] },
     { pos: [-size / 2 - 0.06, 0, 0], rot: [0, -Math.PI / 2, 0] },
   ];
+  // shared: sixteen bezel bars collapse into one draw after the merge below
+  const bezelMat = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 });
   for (const f of faces) {
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.92, size * 0.54), screenMat);
     screen.position.set(...f.pos);
@@ -248,7 +251,6 @@ export function buildScoreboard() {
     group.add(screen);
 
     // Neon bezel drawn as four thin bars around the screen edge.
-    const bezelMat = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 });
     const W = size * 0.94;
     const HH = size * 0.56;
     const right = new THREE.Vector3(...f.rot).lengthSq() >= 0;
@@ -278,6 +280,9 @@ export function buildScoreboard() {
   }
 
   group.position.set(0, 34, 0);
+  // 25 static pieces (box, screens, bezels, cables) → four draws. The screens
+  // animate through `screenMat`, which the merged mesh still shares.
+  mergeStaticMeshes(group);
   group.userData.screenMat = screenMat;
   return group;
 }

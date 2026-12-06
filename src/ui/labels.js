@@ -49,11 +49,21 @@ export class LabelLayer {
       const node = this._acquire();
       const name = node.lastChild;
       if (name.textContent !== e.player.name) name.textContent = e.player.name;
-      node.className = `nametag${e.selected ? ' selected' : ''}${e.userTeam ? ' us' : ' them'}`;
+      // className/zIndex only change when selection or team does — cache them
+      // instead of rewriting every frame for every visible tag.
+      const cls = `nametag${e.selected ? ' selected' : ''}${e.userTeam ? ' us' : ' them'}`;
+      if (node._fc27cls !== cls) {
+        node._fc27cls = cls;
+        node.className = cls;
+      }
       const scale = Math.max(0.62, Math.min(1, 34 / Math.max(e.dist, 1)));
       node.style.transform = `translate3d(${e.x}px, ${e.y}px, 0) translate(-50%, -100%) scale(${scale})`;
       node.style.opacity = String(Math.min(1, Math.max(0.25, 1 - (e.dist - 30) / 60)));
-      node.style.zIndex = String(1000 - Math.round(e.dist));
+      const z = 1000 - Math.round(e.dist);
+      if (node._fc27z !== z) {
+        node._fc27z = z;
+        node.style.zIndex = String(z);
+      }
     }
     // park the rest
     for (let i = this.used; i < this.pool.length; i++) {

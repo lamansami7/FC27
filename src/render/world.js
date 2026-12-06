@@ -60,20 +60,16 @@ export class World {
     this._clock = 0;
     this._renderScale = 1;
 
-    this.useBloom = this.quality !== 'low';
-    if (this.useBloom) {
-      try {
-        this.postfx = new PostFX(renderer, scene, camera);
-      } catch (e) {
-        console.warn('PostFX unavailable, falling back', e);
-        this.useBloom = false;
-      }
-    }
+    this.useBloom = false;
+    this.postfx = null;
 
     this.ambientRain = null;
     this._onResize = this.resize.bind(this);
     window.addEventListener('resize', this._onResize);
-    this.resize();
+    // One path for boot and runtime quality changes: pixel ratio, shadow
+    // resolution, rain, crowd density and bloom are all applied here so a
+    // settings change and the adaptive ladder cannot disagree.
+    this.setQuality(this.quality);
   }
 
   /** Rebuild player models for a new match. */
@@ -112,8 +108,12 @@ export class World {
    * crisp nameplates — far sharper than canvas sprites and free to restyle.
    */
   projectLabels(viewW, viewH) {
-    const out = [];
-    if (!this.match) return out;
+    const out = this._labelEntries || (this._labelEntries = []);
+    let n = 0;
+    if (!this.match) {
+      out.length = 0;
+      return out;
+    }
     const v = this._proj;
     for (const p of this.match.players) {
       v.set(p.x, p.isKeeper ? 2.35 : 2.3, p.z);
@@ -122,24 +122,94 @@ export class World {
       const x = (v.x * 0.5 + 0.5) * viewW;
       const y = (-v.y * 0.5 + 0.5) * viewH;
       if (x < -80 || x > viewW + 80 || y < -40 || y > viewH + 40) continue;
-      out.push({
-        player: p,
-        x,
-        y,
-        dist: this.camera.position.distanceTo(v.set(p.x, 1.5, p.z)),
-        selected: this.match.controlled === p,
-        userTeam: p.team === this.match.userTeam,
-      });
+      // pooled entries: consumers (LabelLayer.update) read them synchronously
+      // and never retain the array, so reuse is safe and saves ~23 objects
+      // per frame.
+      let e = out[n];
+      if (!e) {
+        e = { player: null, x: 0, y: 0, dist: 0, selected: false, userTeam: false };
+        out[n] = e;
+      }
+      e.player = p;
+      e.x = x;
+      e.y = y;
+      e.dist = this.camera.position.distanceTo(v.set(p.x, 1.5, p.z));
+      e.selected = this.match.controlled === p;
+      e.userTeam = p.team === this.match.userTeam;
+      n++;
     }
+    out.length = n;
     return out;
   }
 
+  /**
+   * Apply a quality tier. Safe to call at any time; everything it touches is
+   * built once in the constructor and adjusted in place (crowd re-placement is
+   * a matrix rewrite, not a rebuild).
+   */
   setQuality(q) {
     this.quality = q;
-    this.renderer.shadowMap.enabled = q !== 'low';
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'low' ? 1 : 2));
+
+    // pixel ratio = device cap for the tier × the render scale. Never drop a
+    // manual/adaptive render scale when the tier changes.
+    const cap = Math.min(window.devicePixelRatio || 1, q === 'low' ? 1 : 2);
+    this.renderer.setPixelRatio(this._renderScale * cap);
+
+    // Shadows: off on low, half-resolution map on medium, full on high.
+    // The light's castShadow flags are left alone — toggling the renderer's
+    // shadowMap is enough, and clearing the flags (as the old path did) had no
+    // restore route.
+    const wantShadows = q !== 'low';
+    this.renderer.shadowMap.enabled = wantShadows;
+    if (wantShadows) this._setShadowMapSize(q === 'medium' ? 1024 : 2048);
+
     if (this.rain) this.rain.visible = q !== 'low';
+
+    this.stadium?.setCrowdCount?.(q === 'low' ? 7000 : q === 'medium' ? 14000 : 22000);
+
+    // Bloom stays a high-tier feature: the fullscreen mip chain is the single
+    // most expensive optional pass on low-end GPUs, and the old medium preset
+    // had it off too. The adaptive ladder can still toggle it independently.
+    this.setBloom(q === 'high');
     this.resize();
+  }
+
+  /** Resize the key light's shadow map; the old map must be disposed to realloc. */
+  _setShadowMapSize(size) {
+    this.stadium?.lights?.traverse((o) => {
+      if (o.isDirectionalLight && o.castShadow && o.shadow.mapSize.x !== size) {
+        o.shadow.mapSize.set(size, size);
+        o.shadow.map?.dispose();
+        o.shadow.map = null;
+      }
+    });
+  }
+
+  /**
+   * Bloom on/off. Creates the post chain when missing (manual low→high used
+   * to need a restart) and disposes it when off (dropping the reference alone
+   * leaked the HalfFloat target chain every toggle).
+   */
+  setBloom(on) {
+    if (on) {
+      if (this.useBloom && this.postfx) return;
+      if (!this.postfx) {
+        try {
+          this.postfx = new PostFX(this.renderer, this.scene, this.camera);
+        } catch (e) {
+          console.warn('PostFX unavailable, falling back', e);
+          this.useBloom = false;
+          this.postfx = null;
+          return;
+        }
+      }
+      this.useBloom = true;
+      this.resize(); // push the current size into a freshly built composer
+    } else if (this.postfx || this.useBloom) {
+      this.postfx?.dispose();
+      this.postfx = null;
+      this.useBloom = false;
+    }
   }
 
   /** Adjust the render resolution scale (0.25..2). Clamps invalid input, no-ops when unchanged. */
@@ -149,7 +219,9 @@ export class World {
     const clamped = clamp(valid, 0.25, 2);
     if (clamped === this._renderScale) return;
     this._renderScale = clamped;
-    this.renderer.setPixelRatio(clamped * (window.devicePixelRatio || 1));
+    // same quality cap setQuality applies, so the two never fight
+    const cap = Math.min(window.devicePixelRatio || 1, this.quality === 'low' ? 1 : 2);
+    this.renderer.setPixelRatio(clamped * cap);
     this.resize();
   }
 
@@ -291,14 +363,11 @@ export class World {
     this.effects.update(dt);
     this.matchCamera.update(dt, match);
 
-    // gentle board pulse
-    const t = performance.now() * 0.001;
-    this.stadium.boards.children.forEach((b, i) => {
-      const strip = b.children[1];
-      if (strip && strip.material) {
-        strip.material.opacity = 0.45 + Math.sin(t * 1.4 + i) * 0.18;
-      }
-    });
+    // Gentle board pulse. One shared strip material, one write per frame —
+    // the old per-board loop wrote the same material N times (last write won).
+    if (this.stadium.stripMat) {
+      this.stadium.stripMat.opacity = 0.45 + Math.sin(performance.now() * 0.0014) * 0.18;
+    }
 
     // drift the volumetric shafts, motes and scoreboard pulse
     const atmosT = this._clock;
@@ -323,6 +392,8 @@ export class World {
 
   dispose() {
     window.removeEventListener('resize', this._onResize);
+    this.postfx?.dispose();
+    this.postfx = null;
     this.renderer.dispose();
   }
 }
