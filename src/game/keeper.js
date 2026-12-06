@@ -53,12 +53,12 @@ export function keeperSave(match, gk, dt) {
   let chance = skill * 1.25 - placement * 0.75 - pace * 0.28 - corner * 0.3 + 0.18;
   chance = clamp(chance - offLine, 0.06, 0.93);
 
-  const saved = Math.random() < chance;
+  const saved = match.rand() < chance;
   ball._gkDuel = {
     id: ball.shotId,
     saved,
-    parry: saved && (ball.speed > 27 || Math.random() < 0.28),
-    side: Math.sign(cross.z - gk.z) || (Math.random() < 0.5 ? -1 : 1),
+    parry: saved && (ball.speed > 27 || match.rand() < 0.28),
+    side: Math.sign(cross.z - gk.z) || (match.rand() < 0.5 ? -1 : 1),
     cross,
   };
   gk.dive(ball._gkDuel.side);

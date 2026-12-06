@@ -44,6 +44,9 @@ function fakeMatch(players, ball = { x: 0, z: 0 }) {
     practice: false,
     userTeam: 'home',
     diff: { aggression: 0.5 },
+    // match.rand() is the deterministic sim RNG (src/game/match.js); expose it
+    // on the test double so judgeTackleFoul/judgeCard can be exercised.
+    rand: () => Math.random(),
   };
 }
 

@@ -41,7 +41,7 @@ export class World {
     camera.position.set(0, 26, 48);
     this.camera = camera;
 
-    this.stadium = buildStadium(scene, renderer);
+    this.stadium = buildStadium(scene, renderer, this.quality);
     this.effects = new Effects(scene);
     this.ballModel = new BallModel(scene);
     this.ballModel.setCamera(this.camera);
@@ -58,6 +58,7 @@ export class World {
     this.referee.model.root.visible = false;
     this._excite = 0;
     this._clock = 0;
+    this._renderScale = 1;
 
     this.useBloom = this.quality !== 'low';
     if (this.useBloom) {
@@ -138,6 +139,17 @@ export class World {
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'low' ? 1 : 2));
     if (this.rain) this.rain.visible = q !== 'low';
+    this.resize();
+  }
+
+  /** Adjust the render resolution scale (0.25..2). Clamps invalid input, no-ops when unchanged. */
+  setRenderScale(s) {
+    const scale = Number(s);
+    const valid = Number.isFinite(scale) ? scale : 1;
+    const clamped = clamp(valid, 0.25, 2);
+    if (clamped === this._renderScale) return;
+    this._renderScale = clamped;
+    this.renderer.setPixelRatio(clamped * (window.devicePixelRatio || 1));
     this.resize();
   }
 

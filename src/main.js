@@ -51,6 +51,7 @@ export class Game {
     this.fpsSamples = [];
     this.perfSamples = [];
     this.renderScaleReduced = false;
+    this._lastQualityChange = 0;
     this.wallClock = 0;
     this.resultShown = false;
 
@@ -60,6 +61,10 @@ export class Game {
     this.applyQuality(this.settings.quality, { silent: true });
     this.ui.setAudio(this.audio.enabled);
     this.ui.setTouchVisible(this.input.isTouch);
+    // keep the touch controls in sync when the viewport flips between desktop
+    // and mobile (pointer: coarse matches on phones/tablets)
+    this._touchMq = matchMedia('(pointer: coarse)');
+    this._touchMq.addEventListener('change', () => this.ui.setTouchVisible(this.input.isTouch));
 
     this.bindGlobal();
     this.bindUiEvents();
@@ -794,26 +799,64 @@ export class Game {
     if (this.settings.quality !== 'auto') return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.perfSamples.push(dt);
-    if (this.perfSamples.length < 90) return;
+    if (this.perfSamples.length < 120) return;
     const avg = this.perfSamples.reduce((a, b) => a + b, 0) / this.perfSamples.length;
     this.perfSamples.length = 0;
     const fps = 1 / avg;
-    if (fps > 46) return;
+    const w = this.world;
 
-    if (this.world.useBloom) {
-      this.world.useBloom = false;
-      this.world.postfx = null;
-      this.ui.toast('Auto quality · bloom off', 1400);
+    // Minimum interval between quality changes so we never oscillate.
+    const now = performance.now();
+    if (now - this._lastQualityChange < 6000) return;
+    this._lastQualityChange = now;
+
+    // Step down when the frame budget is missed for a sustained stretch:
+    // bloom off → render scale down → shadows off. Never fights a manual choice.
+    if (fps < 44) {
+      if (w.useBloom) {
+        w.useBloom = false;
+        w.postfx = null;
+        this.ui.toast('Auto quality · bloom off', 1400);
+        return;
+      }
+      if (!this.renderScaleReduced) {
+        this.renderScaleReduced = true;
+        if (typeof w.setRenderScale === 'function') w.setRenderScale(0.75);
+        return;
+      }
+      if (w.renderer.shadowMap.enabled) {
+        w.renderer.shadowMap.enabled = false;
+        this.ui.toast('Auto quality · shadows off', 1400);
+      }
       return;
     }
-    if (!this.renderScaleReduced) {
-      this.renderScaleReduced = true;
-      this.world.setRenderScale(0.78);
-      return;
-    }
-    if (this.world.renderer.shadowMap.enabled) {
-      this.world.renderer.shadowMap.enabled = false;
-      this.ui.toast('Auto quality · shadows off', 1400);
+
+    // Step back up when performance is comfortably above budget: render scale
+    // → shadows → bloom. Restores visual quality on machines that can handle it.
+    if (fps > 58) {
+      if (this.renderScaleReduced) {
+        this.renderScaleReduced = false;
+        if (typeof w.setRenderScale === 'function') w.setRenderScale(1);
+        this.ui.toast('Auto quality · render scale restored', 1400);
+        return;
+      }
+      if (!w.renderer.shadowMap.enabled) {
+        w.renderer.shadowMap.enabled = true;
+        this.ui.toast('Auto quality · shadows on', 1400);
+        return;
+      }
+      if (!w.useBloom) {
+        try {
+          w.postfx = new PostFX(w.renderer, w.scene, w.camera);
+          w.useBloom = true;
+          w.resize();
+          this.ui.toast('Auto quality · bloom on', 1400);
+        } catch (e) {
+          console.warn('Auto quality: bloom unavailable', e);
+          w.useBloom = false;
+        }
+        return;
+      }
     }
   }
 

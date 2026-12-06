@@ -20,7 +20,6 @@ export class Input {
     /** touch stick state, in screen space */
     this.stick = { x: 0, z: 0, active: false, id: null, ox: 0, oy: 0 };
     this.touchSprint = false;
-    this.isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
     this.listeners = { camera: [], pause: [], mute: [], fullscreen: [], restart: [], help: [] };
     this._padPrev = {};
@@ -190,6 +189,14 @@ export class Input {
     window.addEventListener('gamepaddisconnected', () => {
       this._hasGamepad = false;
     });
+  }
+
+  /** True when the device has a coarse pointer (touch). Re-evaluated live so
+    viewport changes (desktop ↔ mobile) update touch UI accordingly. */
+  get isTouch() {
+    return (
+      typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+    ) || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   }
 
   pushAction(a) {

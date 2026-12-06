@@ -29,7 +29,7 @@ export const BALL = {
   rollDrag: 1.35, // per-second exponential damping on ground
   airDrag: 0.055,
   magnus: 0.00042, // curve from spin
-  maxSpeed: 42,
+  maxSpeed: 30,
   controlRadius: 1.12,
   shotRadius: 1.45,
 };
@@ -85,7 +85,7 @@ export const RULES = {
 
 export const MATCH = {
   dt: 1 / 60,
-  maxSubSteps: 5,
+  maxSubSteps: 8,
   kickoffPause: 1.6,
   celebrationTime: 3.2,
   halftimePause: 3.6,

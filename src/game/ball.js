@@ -69,6 +69,17 @@ export class Ball {
   }
 
   step(dt, emit = () => {}) {
+    // --- NaN / non-finite protection ---
+    // If a bad value ever leaks into position, reset the ball to centre and
+    // keep the match running rather than letting NaN propagate.
+    if (!Number.isFinite(this.x) || !Number.isFinite(this.y) || !Number.isFinite(this.z)) {
+      this.reset(0, 0);
+      return;
+    }
+    if (!Number.isFinite(this.vx)) this.vx = 0;
+    if (!Number.isFinite(this.vy)) this.vy = 0;
+    if (!Number.isFinite(this.vz)) this.vz = 0;
+
     this.sinceKick += dt;
     if (this.frozen) return;
 
@@ -96,10 +107,40 @@ export class Ball {
       this.vz = (this.vz / sp) * BALL.maxSpeed;
     }
 
+    // Track the previous state so we can detect goal-line tunnelling between
+    // sub-steps (a fast low shot can cross the line in a single tick).
+    const prevX = this.x;
+    const prevY = this.y;
+    const prevZ = this.z;
+
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.z += this.vz * dt;
     this.rollDist += Math.hypot(this.vx, this.vz) * dt;
+
+    // --- swept goal-line detection (tunnelling safety net) ---
+    // If the ball was at or inside the goal line zone and is now outside it,
+    // it crossed the line between sub-steps. Register a goal even if _boards
+    // never got a chance to see it at |x| > hx + R. A crossing only counts as
+    // a goal when it happens within the goal mouth and below the crossbar;
+    // anything else hits the advertising board behind the goal.
+    const hx = PITCH.halfL;
+    const gw = PITCH.goalWidth / 2;
+    const gh = PITCH.goalHeight;
+    if (!this.inNet && Math.abs(prevX) <= hx + R && Math.abs(this.x) > hx + R) {
+      const s = Math.sign(this.x);
+      const lineX = s * hx;
+      const dx = this.x - prevX;
+      const t = dx !== 0 ? (lineX - prevX) / dx : 1;
+      const tt = clamp(t, 0, 1);
+      const zAtLine = prevZ + (this.z - prevZ) * tt;
+      const yAtLine = prevY + (this.y - prevY) * tt;
+      if (Math.abs(zAtLine) <= gw + R && yAtLine >= -R && yAtLine <= gh + R) {
+        const team = s > 0 ? 'home' : 'away'; // home attacks +x
+        this.inNet = team;
+        emit('goal', { team, x: lineX, z: zAtLine, y: yAtLine });
+      }
+    }
 
     // --- ground ---
     if (this.y <= R) {
