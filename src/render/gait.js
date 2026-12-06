@@ -55,6 +55,15 @@ const wrap01 = (v) => {
  *   reach — 0..1 how extended the leg is
  */
 export function solveLegIK(targetZ, targetY, l1 = LEG.thigh, l2 = LEG.shin) {
+  return solveLegIKInto({ hip: 0, knee: 0, reach: 0, d: 0 }, targetZ, targetY, l1, l2);
+}
+
+/**
+ * Allocation-free form used by the render rig: writes the result into `out`
+ * instead of returning a fresh object. 23 rigs × 2–4 solves per frame would
+ * otherwise allocate ~46 objects every frame purely to throw them away.
+ */
+export function solveLegIKInto(out, targetZ, targetY, l1 = LEG.thigh, l2 = LEG.shin) {
   const rawZ = Number.isFinite(targetZ) ? targetZ : 0;
   const rawY = Number.isFinite(targetY) ? targetY : -(l1 + l2);
 
@@ -76,9 +85,12 @@ export function solveLegIK(targetZ, targetY, l1 = LEG.thigh, l2 = LEG.shin) {
 
   // 0 = straight down; +z (forward) is a negative X rotation
   const base = Math.atan2(-dirZ, -dirY);
-  const hip = base - alpha;
 
-  return { hip, knee, reach: clamp(rawD / (l1 + l2), 0, 1), d };
+  out.hip = base - alpha;
+  out.knee = knee;
+  out.reach = clamp(rawD / (l1 + l2), 0, 1);
+  out.d = d;
+  return out;
 }
 
 /**
@@ -90,6 +102,11 @@ export function solveLegIK(targetZ, targetY, l1 = LEG.thigh, l2 = LEG.shin) {
  * down — no slip, at any speed.
  */
 export function gaitProfile(speed) {
+  return gaitProfileInto({ speed: 0, run: 0, cadence: 0, duty: 0, cycleHz: 0, strideLength: 0, amp: 0, lift: 0, drop: 0 }, speed);
+}
+
+/** Allocation-free form of {@link gaitProfile}; `out` is filled and returned. */
+export function gaitProfileInto(out, speed) {
   const s = clamp(Number.isFinite(speed) ? speed : 0, 0, 12);
   const run = clamp(s / 8.55, 0, 1);
   // The stride is capped by what the 0.82m leg can actually reach (0.36m),
@@ -104,7 +121,16 @@ export function gaitProfile(speed) {
   const amp = clamp((s * duty) / Math.max(cadence, 0.001), 0, 0.36);
   const lift = 0.055 + run * 0.1;
   const drop = LEG.sprintDrop * run;
-  return { speed: s, run, cadence, duty, cycleHz, strideLength, amp, lift, drop };
+  out.speed = s;
+  out.run = run;
+  out.cadence = cadence;
+  out.duty = duty;
+  out.cycleHz = cycleHz;
+  out.strideLength = strideLength;
+  out.amp = amp;
+  out.lift = lift;
+  out.drop = drop;
+  return out;
 }
 
 /**
@@ -115,31 +141,34 @@ export function gaitProfile(speed) {
  * @returns {{z:number, lift:number, contact:boolean, stanceT:number, swingT:number}}
  */
 export function legCycle(phase, profile) {
+  return legCycleInto({ z: 0, lift: 0, contact: false, stanceT: 0, swingT: 0, roll: 0 }, phase, profile);
+}
+
+/** Allocation-free form of {@link legCycle}; `out` is filled and returned. */
+export function legCycleInto(out, phase, profile) {
   const p = wrap01(phase);
   const duty = profile.duty || 0.5;
   const amp = profile.amp;
   if (p < duty) {
     const t = p / duty;
-    return {
-      z: lerp(amp, -amp, t),
-      lift: 0,
-      contact: true,
-      stanceT: t,
-      swingT: 0,
-      // heel strike → flat → toe-off
-      roll: t < 0.18 ? lerp(-0.22, 0, smooth(t / 0.18)) : t > 0.7 ? smooth((t - 0.7) / 0.3) * 0.55 : 0,
-    };
+    out.z = lerp(amp, -amp, t);
+    out.lift = 0;
+    out.contact = true;
+    out.stanceT = t;
+    out.swingT = 0;
+    // heel strike → flat → toe-off
+    out.roll = t < 0.18 ? lerp(-0.22, 0, smooth(t / 0.18)) : t > 0.7 ? smooth((t - 0.7) / 0.3) * 0.55 : 0;
+    return out;
   }
   const t = (p - duty) / (1 - duty);
-  return {
-    z: lerp(-amp, amp, smooth(t)),
-    lift: Math.sin(Math.PI * t) * profile.lift,
-    contact: false,
-    stanceT: 0,
-    swingT: t,
-    // toes come up through the swing so the boot clears the grass
-    roll: t < 0.35 ? -0.3 * Math.sin((t / 0.35) * Math.PI) : 0,
-  };
+  out.z = lerp(-amp, amp, smooth(t));
+  out.lift = Math.sin(Math.PI * t) * profile.lift;
+  out.contact = false;
+  out.stanceT = 0;
+  out.swingT = t;
+  // toes come up through the swing so the boot clears the grass
+  out.roll = t < 0.35 ? -0.3 * Math.sin((t / 0.35) * Math.PI) : 0;
+  return out;
 }
 
 /**
@@ -147,13 +176,17 @@ export function legCycle(phase, profile) {
  * breathes, so a stationary player is never a mannequin.
  */
 export function idlePose(t, seed = 0) {
+  return idlePoseInto({ shiftZ: 0, shiftX: 0, breath: 0, sway: 0 }, t, seed);
+}
+
+/** Allocation-free form of {@link idlePose}; `out` is filled and returned. */
+export function idlePoseInto(out, t, seed = 0) {
   const a = t * 1.35 + seed;
-  return {
-    shiftZ: Math.sin(a) * 0.018,
-    shiftX: Math.sin(a * 0.7) * 0.006,
-    breath: Math.sin(t * 1.9 + seed) * 0.006,
-    sway: Math.sin(a * 0.8) * 0.02,
-  };
+  out.shiftZ = Math.sin(a) * 0.018;
+  out.shiftX = Math.sin(a * 0.7) * 0.006;
+  out.breath = Math.sin(t * 1.9 + seed) * 0.006;
+  out.sway = Math.sin(a * 0.8) * 0.02;
+  return out;
 }
 
 /**

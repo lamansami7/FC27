@@ -51,6 +51,7 @@ export class Game {
     this.fpsSamples = [];
     this.perfSamples = [];
     this.renderScaleReduced = false;
+    this.crowdStep = 0; // adaptive ladder: 0 = full crowd, 1 = 14k, 2 = 7k
     this._lastQualityChange = 0;
     this.wallClock = 0;
     this.resultShown = false;
@@ -389,25 +390,20 @@ export class Game {
 
   applyQuality(q, opts = {}) {
     const w = this.world;
+    // World.setQuality owns the whole tier: pixel ratio (respecting render
+    // scale), shadow resolution, rain, crowd density and the bloom chain
+    // (created or disposed — no more "restart if bloom is missing").
     if (q === 'low') {
-      w.useBloom = false;
-      w.postfx = null;
       w.setQuality('low');
-      w.renderer.shadowMap.enabled = false;
-      w.scene.traverse((o) => {
-        if (o.isMesh) o.castShadow = false;
-      });
     } else if (q === 'medium') {
-      w.useBloom = false;
-      w.postfx = null;
-      w.setQuality('high');
-      w.renderer.shadowMap.enabled = true;
+      w.setQuality('medium');
     } else {
       // high / auto
       w.setQuality('high');
-      w.renderer.shadowMap.enabled = true;
-      if (!opts.silent) this.ui.toast('High quality — restart if bloom is missing', 1800);
+      if (!opts.silent) this.ui.toast('High quality', 1800);
     }
+    // a tier change restarts the adaptive ladder from the top rung
+    this.crowdStep = 0;
   }
 
   // ------------------------------------------------------- match events
@@ -811,12 +807,19 @@ export class Game {
     this._lastQualityChange = now;
 
     // Step down when the frame budget is missed for a sustained stretch:
-    // bloom off → render scale down → shadows off. Never fights a manual choice.
+    // bloom off → crowd down → render scale down → shadows off. Never fights
+    // a manual choice. The crowd rung is the cheapest big win: it removes
+    // vertex/shader work without touching resolution or lighting.
     if (fps < 44) {
       if (w.useBloom) {
-        w.useBloom = false;
-        w.postfx = null;
+        w.setBloom(false);
         this.ui.toast('Auto quality · bloom off', 1400);
+        return;
+      }
+      if (this.crowdStep < 2) {
+        this.crowdStep++;
+        w.stadium.setCrowdCount(this.crowdStep === 1 ? 14000 : 7000);
+        this.ui.toast(`Auto quality · crowd ${this.crowdStep === 1 ? '14k' : '7k'}`, 1400);
         return;
       }
       if (!this.renderScaleReduced) {
@@ -831,8 +834,8 @@ export class Game {
       return;
     }
 
-    // Step back up when performance is comfortably above budget: render scale
-    // → shadows → bloom. Restores visual quality on machines that can handle it.
+    // Step back up when performance is comfortably above budget, in the order
+    // the ladder was climbed down (cheap, safe rungs first on the way back).
     if (fps > 58) {
       if (this.renderScaleReduced) {
         this.renderScaleReduced = false;
@@ -845,17 +848,17 @@ export class Game {
         this.ui.toast('Auto quality · shadows on', 1400);
         return;
       }
-      if (!w.useBloom) {
-        try {
-          w.postfx = new PostFX(w.renderer, w.scene, w.camera);
-          w.useBloom = true;
-          w.resize();
-          this.ui.toast('Auto quality · bloom on', 1400);
-        } catch (e) {
-          console.warn('Auto quality: bloom unavailable', e);
-          w.useBloom = false;
-        }
+      if (this.crowdStep > 0) {
+        this.crowdStep--;
+        w.stadium.setCrowdCount(this.crowdStep === 1 ? 14000 : 22000);
+        this.ui.toast(`Auto quality · crowd ${this.crowdStep === 1 ? '14k' : '22k'}`, 1400);
         return;
+      }
+      if (!w.useBloom) {
+        // setBloom creates the chain if it is missing and reports failure by
+        // leaving useBloom false
+        w.setBloom(true);
+        if (w.useBloom) this.ui.toast('Auto quality · bloom on', 1400);
       }
     }
   }

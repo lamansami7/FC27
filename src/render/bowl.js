@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes } from './merge.js';
 
 /**
  * A stadium bowl, not a fence.
@@ -202,6 +203,9 @@ function buildBowl(crowdMat) {
     metalness: 0.02,
     side: THREE.DoubleSide,
   });
+  // shared so the four boards / four strips can merge into one draw each
+  const boardMat = new THREE.MeshBasicMaterial({ color: 0x1d5cff, transparent: true, opacity: 0.55 });
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 });
   const wallH = 5.5;
   const perimX = HL + BANK_START + 1;
   const perimZ = HW + BANK_START + 1;
@@ -219,14 +223,7 @@ function buildBowl(crowdMat) {
     group.add(wall);
 
     // advertising hoarding band at eye level
-    const board = new THREE.Mesh(
-      new THREE.PlaneGeometry(wl.w, 1.5),
-      new THREE.MeshBasicMaterial({
-        color: 0x1d5cff,
-        transparent: true,
-        opacity: 0.55,
-      }),
-    );
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(wl.w, 1.5), boardMat);
     board.position.set(wl.pos[0], 1.1, wl.pos[2]);
     board.rotation.y = wl.rotY;
     // nudge the board just inside the wall
@@ -236,16 +233,18 @@ function buildBowl(crowdMat) {
     group.add(board);
 
     // neon strip along the top of the wall
-    const strip = new THREE.Mesh(
-      new THREE.PlaneGeometry(wl.w, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.5 }),
-    );
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(wl.w, 0.12), stripMat);
     strip.position.set(wl.pos[0], wallH - 0.15, wl.pos[2]);
     strip.rotation.y = wl.rotY;
     if (Math.abs(wl.pos[2]) > 1) strip.position.z -= Math.sign(wl.pos[2]) * nudge;
     else strip.position.x -= Math.sign(wl.pos[0]) * nudge;
     group.add(strip);
   }
+
+  // Collapse the static furniture (walls, hoardings, strips, seat decks) into
+  // one draw each. The multi-material rake decks are left alone on purpose —
+  // their groups are separate draws anyway.
+  mergeStaticMeshes(group);
 
   return group;
 }
@@ -456,6 +455,8 @@ function buildRoof() {
   });
   const neon = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.85 });
   const neon2 = new THREE.MeshBasicMaterial({ color: 0x2f7bff, transparent: true, opacity: 0.6 });
+  // shared: 30 gantry lamps collapse into one draw after the merge below
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xdff2ff });
 
   const innerOut = BANK_START + 1.5;
   const roofDepth = BANK_DEPTH + 10;
@@ -491,10 +492,7 @@ function buildRoof() {
     gantry.position.set(0, ROOF_HEIGHT - 3.4, side * (HW + innerOut + 2.4));
     group.add(gantry);
     for (let i = -7; i <= 7; i++) {
-      const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(2.6, 0.18, 0.8),
-        new THREE.MeshBasicMaterial({ color: 0xdff2ff }),
-      );
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 0.8), lampMat);
       lamp.position.set(i * 7.2, ROOF_HEIGHT - 3.62, side * (HW + innerOut + 2.4));
       group.add(lamp);
     }
@@ -538,6 +536,8 @@ function buildRoof() {
     }
   }
 
+  // ~60 static pieces → a handful of draws (roof, fascia, trims, steel, lamps)
+  mergeStaticMeshes(group);
   return group;
 }
 
@@ -553,6 +553,15 @@ function buildPylons() {
     metalness: 0.6,
   });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xf2f9ff });
+  // shared so the four backing halos merge into one draw
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xbfe4ff,
+    transparent: true,
+    opacity: 0.3,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   const H = 44;
 
   for (const sx of [-1, 1]) {
@@ -578,23 +587,15 @@ function buildPylons() {
         }
       }
       // backing glow so the bank reads from a distance
-      const halo = new THREE.Mesh(
-        new THREE.PlaneGeometry(13, 9),
-        new THREE.MeshBasicMaterial({
-          color: 0xbfe4ff,
-          transparent: true,
-          opacity: 0.3,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(13, 9), haloMat);
       halo.position.z = 0.3;
       rack.add(halo);
       group.add(rack);
     }
   }
 
+  // masts+frames, lamp banks and halos each collapse to a single draw
+  mergeStaticMeshes(group);
   return group;
 }
 
@@ -631,6 +632,8 @@ function buildExterior() {
     emissive: 0x16324f,
     emissiveIntensity: 0.5,
   });
+  // shared so the four neon lines merge into one draw
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.6 });
 
   // Four facade walls, each with a band of lit glazing at concourse level so the
   // exterior is not a black cube at night.
@@ -656,10 +659,7 @@ function buildExterior() {
     group.add(glass);
 
     // neon line under the roof, matching the trim inside
-    const trim = new THREE.Mesh(
-      new THREE.PlaneGeometry(wl.w, 0.22),
-      new THREE.MeshBasicMaterial({ color: 0x2fe6c0, transparent: true, opacity: 0.6 }),
-    );
+    const trim = new THREE.Mesh(new THREE.PlaneGeometry(wl.w, 0.22), trimMat);
     trim.position.set(wl.pos[0], H - 1.2, wl.pos[2]);
     trim.rotation.y = wl.rotY;
     if (n) trim.position.z -= n * 0.15;
@@ -688,6 +688,8 @@ function buildExterior() {
   slab.position.y = -0.4;
   group.add(slab);
 
+  // walls + corner posts, glazing band and neon trim: four draws instead of 13
+  mergeStaticMeshes(group);
   return group;
 }
 

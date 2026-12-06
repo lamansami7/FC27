@@ -18,17 +18,24 @@ import {
   populateCrowd,
   randAt,
 } from './bowl.js';
+import { mergeStaticMeshes } from './merge.js';
 
 const LINE_Y = 0.012;
 const LINE_W = 0.16;
 
+// One shared material for every pitch marking: ~30 line meshes with identical
+// properties do not need ~30 materials (one program, one uniform set less).
+let _lineMat = null;
 function lineMat() {
-  return new THREE.MeshBasicMaterial({
-    color: 0xe9f6ff,
-    transparent: true,
-    opacity: 0.82,
-    depthWrite: false,
-  });
+  if (!_lineMat) {
+    _lineMat = new THREE.MeshBasicMaterial({
+      color: 0xe9f6ff,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    });
+  }
+  return _lineMat;
 }
 
 function makeLine(w, h) {
@@ -84,16 +91,23 @@ function placeCrowd(mesh, rows, total, rand) {
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
+  // Scratch axis vector: setFromAxisAngle allocates one otherwise, and this
+  // loop runs up to 22k times per quality change.
+  const upAxis = new THREE.Vector3(0, 1, 0);
 
+  // Row-major across the four sides: each row fills n, s, e, w before the next
+  // row starts. Truncating `mesh.count` (or re-placing with a smaller total)
+  // then thins the crowd evenly around the bowl instead of emptying the east
+  // and west stands first.
   let i = 0;
-  for (const spec of specs) {
-    const perSide = Math.floor(total * spec.share);
-    const perRow = Math.max(8, Math.floor(perSide / rows));
+  for (let r = 0; r < rows && i < total; r++) {
+    const t = (r + 1) / rows;
+    const out = start + t * depth;
+    const up = 0.7 + t * (rise - 0.7);
 
-    for (let r = 0; r < rows && i < total; r++) {
-      const t = (r + 1) / rows;
-      const out = start + t * depth;
-      const up = 0.7 + t * (rise - 0.7);
+    for (const spec of specs) {
+      const perSide = Math.floor(total * spec.share);
+      const perRow = Math.max(8, Math.floor(perSide / rows));
 
       for (let c = 0; c < perRow && i < total; c++) {
         if (c > 0 && c % 34 === 0) continue; // narrow aisle
@@ -106,16 +120,16 @@ function placeCrowd(mesh, rows, total, rand) {
 
         if (spec.key === 'n') {
           pos.set(a, u, HW + out);
-          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+          q.setFromAxisAngle(upAxis, Math.PI);
         } else if (spec.key === 's') {
           pos.set(a, u, -(HW + out));
-          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0);
+          q.setFromAxisAngle(upAxis, 0);
         } else if (spec.key === 'e') {
           pos.set(HL + out, u, a);
-          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+          q.setFromAxisAngle(upAxis, Math.PI / 2);
         } else {
           pos.set(-(HL + out), u, a);
-          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+          q.setFromAxisAngle(upAxis, -Math.PI / 2);
         }
 
         const s = 0.88 + rand() * 0.34;
@@ -139,6 +153,12 @@ export function buildStadium(scene, renderer, quality = 'high') {
 
   // Fewer instanced spectators on low-end machines keeps the per-frame vertex
   // shading cost affordable without removing the crowd entirely.
+  //
+  // The InstancedMesh is always allocated at full capacity so a runtime quality
+  // change (up or down) only re-places spectators — it never rebuilds the
+  // mesh. Capacity costs ~1.4 MB of instance matrices; the tier's cost is the
+  // drawn `count`.
+  const CROWD_MAX = 22000;
   const crowdCount = quality === 'low' ? 7000 : quality === 'medium' ? 14000 : 22000;
 
   // ---------------------------------------------------------------- pitch
@@ -178,6 +198,7 @@ export function buildStadium(scene, renderer, quality = 'high') {
   const outerD = pitchD + 34;
   const stripX = (outerW - pitchW) / 2;
   const stripZ = (outerD - pitchD) / 2;
+  const apron = new THREE.Group();
   const apronPieces = [
     { w: outerW, d: stripZ, x: 0, z: (pitchD / 2 + stripZ / 2) },
     { w: outerW, d: stripZ, x: 0, z: -(pitchD / 2 + stripZ / 2) },
@@ -188,8 +209,11 @@ export function buildStadium(scene, renderer, quality = 'high') {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.d).rotateX(-Math.PI / 2), apronMat);
     m.position.set(p.x, -0.06, p.z);
     m.receiveShadow = true;
-    root.add(m);
+    apron.add(m);
   }
+  // four strips, one material → one draw
+  mergeStaticMeshes(apron);
+  root.add(apron);
 
   // ---------------------------------------------------------------- markings
   const markings = new THREE.Group();
@@ -255,6 +279,9 @@ export function buildStadium(scene, renderer, quality = 'high') {
     }
   }
 
+  // ~25 line/arc/spot meshes share one material → one draw
+  mergeStaticMeshes(markings);
+
   // ---------------------------------------------------------------- goals
   const goals = [];
   for (const s of [-1, 1]) {
@@ -305,6 +332,9 @@ export function buildStadium(scene, renderer, quality = 'high') {
     // behind-goal board
     makeBoard(0.22, gw * 2 + 2.4, s * (BL + PITCH.goalDepth), 0, 0);
   }
+  // nine board bodies + nine LED strips → two draws (the pulse keeps writing
+  // the shared stripMat, which the merged strip mesh still uses)
+  mergeStaticMeshes(boards);
 
   // ---------------------------------------------------------------- stands
   // ------------------------------------------------------- stadium bowl
@@ -364,10 +394,19 @@ export function buildStadium(scene, renderer, quality = 'high') {
   root.add(badge);
 
   // crowd: instanced spectators on the rake (count scales with quality)
-  const crowd = buildCrowdInstance(crowdCount, crowdPalette);
-  const rand = randAt(20271129);
+  const crowd = buildCrowdInstance(CROWD_MAX, crowdPalette);
   const rows = 34;
-  placeCrowd(crowd, rows, crowdCount, rand);
+  const crowdSeed = 20271129;
+  let crowdPlaced = 0;
+  /** Re-place the crowd at a new density. Deterministic: same seed each time. */
+  const setCrowdCount = (n) => {
+    const target = Math.max(1000, Math.min(CROWD_MAX, Math.floor(n)));
+    if (target === crowdPlaced) return false;
+    crowdPlaced = target;
+    placeCrowd(crowd, rows, target, randAt(crowdSeed));
+    return true;
+  };
+  setCrowdCount(crowdCount);
 
   stands.add(crowd);
   root.add(stands);
@@ -399,6 +438,9 @@ export function buildStadium(scene, renderer, quality = 'high') {
     sky,
     lights,
     haze,
+    setCrowdCount,
+    // shared pulse material for every board LED strip (see World.render)
+    stripMat,
     goalsInfo: { gw, gh: PITCH.goalHeight },
   };
 }
@@ -419,6 +461,7 @@ function buildCornerFlags() {
   });
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x0c1622, roughness: 0.8 });
   const flags = [];
+  const cloths = new Set();
 
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -436,6 +479,7 @@ function buildCornerFlags() {
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.34, 6, 3), flagMat);
       cloth.position.set(0.26, -0.17, 0);
       pivot.add(cloth);
+      cloths.add(cloth);
       g.add(pivot);
       flags.push(pivot);
 
@@ -450,6 +494,10 @@ function buildCornerFlags() {
       pivot.rotation.z = Math.sin(t * 2.3 + i * 1.7) * 0.08;
     });
   };
+
+  // bases + poles (8 meshes, 2 materials) → two draws; the waving cloths are
+  // excluded because their pivot groups animate every frame
+  mergeStaticMeshes(group, { keep: (o) => cloths.has(o) });
   return group;
 }
 
@@ -472,6 +520,18 @@ function buildDugouts() {
   const trim = new THREE.MeshBasicMaterial({ color: 0x14b898, transparent: true, opacity: 0.55 });
   const kitA = [0x00e39a, 0xf4f0ff, 0xffd166];
   const kitB = [0x7c5cff, 0x0b1420, 0xff5a7a];
+  // shared figure materials so the seated silhouettes merge down to a few draws
+  const figureMats = new Map();
+  const figureMat = (color, opts) => {
+    const key = `${color}|${opts}`;
+    if (!figureMats.has(key)) {
+      figureMats.set(
+        key,
+        new THREE.MeshStandardMaterial({ color, roughness: opts === 'skin' ? 0.8 : opts === 'legs' ? 0.85 : 0.75 }),
+      );
+    }
+    return figureMats.get(key);
+  };
 
   [-13, 13].forEach((x, side) => {
     const g = new THREE.Group();
@@ -503,7 +563,7 @@ function buildDugouts() {
       const kit = (side === 0 ? kitA : kitB)[i % 3];
       const torso = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.17, 0.26, 3, 8),
-        new THREE.MeshStandardMaterial({ color: kit, roughness: 0.75 }),
+        figureMat(kit, 'kit'),
       );
       torso.position.set(px, 0.98, 0.12);
       torso.rotation.x = 0.12;
@@ -511,14 +571,14 @@ function buildDugouts() {
 
       const head = new THREE.Mesh(
         new THREE.SphereGeometry(0.11, 9, 8),
-        new THREE.MeshStandardMaterial({ color: 0xd8a777, roughness: 0.8 }),
+        figureMat(0xd8a777, 'skin'),
       );
       head.position.set(px, 1.28, 0.13);
       g.add(head);
 
       const legs = new THREE.Mesh(
         new THREE.BoxGeometry(0.32, 0.18, 0.5),
-        new THREE.MeshStandardMaterial({ color: 0x0d1522, roughness: 0.85 }),
+        figureMat(0x0d1522, 'legs'),
       );
       legs.position.set(px, 0.62, 0.3);
       g.add(legs);
@@ -528,6 +588,8 @@ function buildDugouts() {
     group.add(g);
   });
 
+  // shell, glazing, trim and the seated figures collapse to a handful of draws
+  mergeStaticMeshes(group);
   return group;
 }
 
@@ -734,6 +796,10 @@ function buildGoal(s) {
     }
   };
 
+  // Frame only: posts + crossbar and the net-frame bars collapse to two draws.
+  // The netting is excluded — its three meshes are deformed every ripple.
+  mergeStaticMeshes(g, { keep: (o) => o.parent === net });
+
   return g;
 }
 
@@ -821,6 +887,10 @@ function buildFloodlights(root) {
   const fill = new THREE.DirectionalLight(0x7ea8e8, 0.2);
   fill.position.set(-26, 34, -22);
   group.add(fill);
+
+  // rig poles/arms/housings and the lit panels: two draws instead of 16.
+  // Lights and their targets are not meshes, so the merge leaves them alone.
+  mergeStaticMeshes(group);
 
   return group;
 }

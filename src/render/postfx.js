@@ -100,7 +100,7 @@ const CinematicShader = {
 };
 
 export class PostFX {
-  constructor(renderer, scene, camera) {
+  constructor(renderer, scene, camera, opts = {}) {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
@@ -108,7 +108,9 @@ export class PostFX {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const target = new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType,
-      samples: 2,
+      // MSAA on the HDR buffer: 2 samples by default, callers on tight
+      // budgets can pass { samples: 0 } to skip it entirely.
+      samples: opts.samples ?? 2,
     });
 
     this.composer = new EffectComposer(renderer, target);
@@ -137,10 +139,34 @@ export class PostFX {
   }
 
   setSize(w, h, dpr) {
+    // The composer works in CSS pixels × pixel ratio; the bloom pass needs the
+    // actual buffer size or its mip chain is built at the wrong resolution.
+    const ratio = dpr || 1;
+    const bw = Math.max(1, Math.round(w * ratio));
+    const bh = Math.max(1, Math.round(h * ratio));
+    this.composer.setPixelRatio?.(ratio);
     this.composer.setSize(w, h);
-    this.composer.setPixelRatio?.(dpr);
-    this.bloom.setSize(w, h);
-    this.cinematic.uniforms.uResolution.value.set(w * (dpr || 1), h * (dpr || 1));
+    this.bloom.setSize(bw, bh);
+    this.cinematic.uniforms.uResolution.value.set(bw, bh);
+  }
+
+  /**
+   * Release every GPU resource this instance holds (render targets, bloom mip
+   * chain, passes). Called whenever quality drops bloom — dropping the
+   * reference without this leaks the whole HalfFloat target chain.
+   */
+  dispose() {
+    try {
+      this.bloom?.dispose?.();
+      this.composer?.dispose?.();
+    } catch (e) {
+      console.warn('PostFX dispose failed', e);
+    }
+    this.composer = null;
+    this.bloom = null;
+    this.renderPass = null;
+    this.cinematic = null;
+    this.output = null;
   }
 
   /** 0..1, drives the radial blur. Pass the ball speed. */
